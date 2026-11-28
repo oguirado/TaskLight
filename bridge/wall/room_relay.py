@@ -450,7 +450,9 @@ class RoomRelay:
                 if env:
                     home = env
                 else:
-                    home = os.path.join(os.path.expanduser("~"), ".context-wall")
+                    home = os.environ.get("HOME") if os.name == "nt" else None
+                    if not home:
+                        home = os.path.join(os.path.expanduser("~"), ".context-wall")
             base = os.fspath(home)
             return os.path.isdir(os.path.join(base, "rooms", room))
         except Exception:

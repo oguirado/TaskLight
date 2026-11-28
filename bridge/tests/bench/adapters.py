@@ -4,10 +4,14 @@ import json
 import multiprocessing
 import os
 from pathlib import Path
-import resource
 import subprocess
 import time
 from unittest.mock import patch
+
+try:
+    import resource                                    # POSIX process metrics
+except ImportError:                                    # Windows has no resource module
+    resource = None
 
 from bridge.plan.fold import fold_plan
 from bridge.room import app, store
@@ -16,6 +20,8 @@ from .fixtures import FIXTURE_CAP_BYTES, ROOT, BASE_TS, ROOM, encoded, journal, 
 
 def rss_bytes():
     # Linux reports KiB. Scope: this process' lifetime high-water mark.
+    if resource is None:
+        return None
     return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024
 
 
@@ -180,10 +186,12 @@ def concurrency(fixture, writers=8):
             checked["expected"]["mutation_payloads"] = [[f"writer-{i}", f"Synthetic writer {i}", f"writer_{i:08d}"] for i in range(writers)]
             raw = (home / "rooms" / ROOM / "events.jsonl").read_bytes()
             times = [a["elapsed_ms"] for a in acks if a["elapsed_ms"] is not None]
+            samples = [value for value in [rss_bytes()] + [a["rss"] for a in acks]
+                       if value is not None]
             return {"elapsed_ms": max(times) if times else None, "ack_samples_ms": times,
                     "actual": checked["actual"], "expected": checked["expected"],
                     "work_units": len(times), "fixture_sha256": fixture["manifest"]["fixture_sha256"],
-                    "peak_rss_bytes": max([rss_bytes()] + [a["rss"] for a in acks]),
+                    "peak_rss_bytes": max(samples) if samples else None,
                     "process_scope": "maximum-single-process-high-water; coordinator-and-writers",
                     "journal_sha256": sha(raw), "committed_bytes": len(raw)-len(journal(seed["events"])),
                     "journal_bytes": len(raw),

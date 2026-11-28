@@ -52,10 +52,14 @@ class TerminalCase(unittest.TestCase):
         for name in ("socket", "create_connection", "socketpair"):
             stack.enter_context(mock.patch.object(socket, name, side_effect=AssertionError("network forbidden")))
         stack.enter_context(mock.patch.object(subprocess, "Popen", side_effect=AssertionError("child processes forbidden")))
-        # Exercise the real hook deadline code, but never arm an operating-system timer.
+        # Exercise the real hook deadline code, but never arm an operating-system
+        # timer. The interval-timer APIs exist on POSIX only; the product gates
+        # them behind os.name == "posix", so there is nothing to neutralize on
+        # Windows and patching a missing attribute would fail the fixture.
         stack.enter_context(mock.patch.object(signal, "signal", return_value=signal.SIG_DFL))
-        stack.enter_context(mock.patch.object(signal, "setitimer", return_value=(0.0, 0.0)))
-        stack.enter_context(mock.patch.object(signal, "alarm", return_value=0))
+        for name, effect in (("setitimer", lambda *a, **k: (0.0, 0.0)), ("alarm", lambda *a, **k: 0)):
+            if hasattr(signal, name):
+                stack.enter_context(mock.patch.object(signal, name, side_effect=effect))
 
     @property
     def room(self):

@@ -166,10 +166,10 @@ def _cmd_export(args):
     try:
         os.makedirs(out, exist_ok=True)
         with open(os.path.join(out, "events.jsonl"), "w",
-                  encoding="utf-8") as fh:
+                  encoding="utf-8", newline="\n") as fh:
             fh.write(events_bytes)
         with open(os.path.join(out, "manifest.json"), "w",
-                  encoding="utf-8") as fh:
+                  encoding="utf-8", newline="\n") as fh:
             fh.write(canonical_json(manifest) + "\n")
     except OSError:
         return 1

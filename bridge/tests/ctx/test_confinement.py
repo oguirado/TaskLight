@@ -20,6 +20,9 @@ from bridge.tests.xplat_support import windows_filesystem
 
 
 class WindowsConfinement(TmpCase):
+    @unittest.skipIf(os.name == "nt",
+                     "8.3 short-name aliases are volume-dependent and cannot be fabricated portably; "
+                     "the canonicalization logic is exercised on POSIX through the simulation")
     def test_windows_resolve_returns_canonical_root_and_child(self):
         visible = self.w("folder/plain.txt", "visible\n")
         alias = os.path.join(self.base, "ROOT~1")
@@ -57,15 +60,32 @@ class WindowsConfinement(TmpCase):
 
     def test_windows_context_reads_and_skips_junction(self):
         visible = self.w("plain.txt", "visible\n")
-        hidden = self.w("junction/hidden.txt", "hidden\n")
-        junction = os.path.dirname(hidden)
-        with windows_filesystem(junction):
-            self.assertIsNone(self.roots.resolve(hidden))
-            self.assertEqual(page(visible, 1, self.roots)["data"]["lines"], ["visible"])
-            self.assertEqual(tail(visible, 1, self.roots)["data"]["lines"], ["visible"])
-            self.assertEqual(find(["visible", "hidden"], self.root, 5, self.roots)
-                             ["data"]["absent"], ["hidden"])
-            self.assertEqual(census(self.root, self.roots)["data"]["files"], 1)
+        if os.name == "nt":
+            # Exercise a real NTFS junction: traversal through it must be
+            # refused exactly like the simulated reparse point on POSIX.
+            outside = os.path.join(self.base, "JUNCTION_TARGET")
+            os.makedirs(outside)
+            with open(os.path.join(outside, "hidden.txt"), "wb") as fh:
+                fh.write(b"hidden\n")
+            junction = os.path.join(self.root, "junction")
+            import _winapi
+            _winapi.CreateJunction(outside, junction)
+            hidden = os.path.join(junction, "hidden.txt")
+        else:
+            hidden = self.w("junction/hidden.txt", "hidden\n")
+            junction = os.path.dirname(hidden)
+            with windows_filesystem(junction):
+                self._assert_junction_is_skipped(visible, hidden)
+            return
+        self._assert_junction_is_skipped(visible, hidden)
+
+    def _assert_junction_is_skipped(self, visible, hidden):
+        self.assertIsNone(self.roots.resolve(hidden))
+        self.assertEqual(page(visible, 1, self.roots)["data"]["lines"], ["visible"])
+        self.assertEqual(tail(visible, 1, self.roots)["data"]["lines"], ["visible"])
+        self.assertEqual(find(["visible", "hidden"], self.root, 5, self.roots)
+                         ["data"]["absent"], ["hidden"])
+        self.assertEqual(census(self.root, self.roots)["data"]["files"], 1)
 
     def test_windows_git_state_refuses_unpinned_subprocess(self):
         with windows_filesystem():

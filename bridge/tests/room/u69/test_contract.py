@@ -129,7 +129,9 @@ class Contract(unittest.TestCase):
         cp = subprocess.run([sys.executable, '-c', code], cwd=str(self.tmp), env=env,
                             capture_output=True, timeout=10)
         self.assertEqual(cp.returncode, 0)
-        self.assertEqual(cp.stdout, b'true\n')
+        # Exactly one line saying "true": the child translates the newline to
+        # CRLF when its text-mode stdout is a Windows pipe.
+        self.assertEqual(cp.stdout.splitlines(), [b'true'])
 
     def test_a2_ascii_locale_roundtrips_memory(self):
         self.create()

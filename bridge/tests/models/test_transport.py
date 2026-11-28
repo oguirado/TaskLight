@@ -11,6 +11,38 @@ def body(content="hi", **kw):
     return b
 
 
+def _refusal_latency(port, cap=4.0):
+    """Seconds until this platform refuses a closed loopback port, or None.
+
+    Bounded by `cap` so a platform that withholds the refusal (macOS hosted
+    runners) never stalls the suite. Resolution of the numeric address counts
+    toward the measurement: the transport pays for both. The probe connects
+    only to the port reserved (bound, never listening) by the caller.
+    """
+    start = time.monotonic()
+    try:
+        infos = socket.getaddrinfo("127.0.0.1", port, type=socket.SOCK_STREAM)
+    except OSError:
+        return None
+    if time.monotonic() - start > cap:
+        return None
+    for family, _type, _proto, _canon, sa in infos:
+        s = socket.socket(family, socket.SOCK_STREAM)
+        s.settimeout(max(0.05, start + cap - time.monotonic()))
+        refused = False
+        try:
+            s.connect(sa)
+        except TimeoutError:
+            s.close()
+            return None
+        except OSError:
+            refused = True
+        s.close()
+        if not refused:
+            return None
+    return time.monotonic() - start
+
+
 class Base(S.Base):
     def gen(self, fake, key=None, b=None, secs=5.0, cancel=None, resolver=None, **epkw):
         e = S.ep(fake, **epkw)
@@ -169,14 +201,34 @@ class Mapping(Base):
         self.assertEqual(self.code(lambda: self.gen(f)).code, "bad_reply")
 
     def test_offline_cases(self):
-        # Reserve a loopback port without listening. Windows can take about
-        # two seconds to report a TCP refusal, so allow it before the deadline.
+        # Reserve a loopback port without listening. Linux refuses the connect
+        # immediately and Windows within a couple of seconds; macOS hosted
+        # runners can withhold the refusal (or stall numeric resolution) past
+        # any reasonable budget, in which case the product's documented
+        # contract maps the overrun to "timeout". Measure this platform's
+        # refusal latency, give the transport a budget that covers it, and
+        # fall back to a deterministic refusal when the platform has none.
         with socket.socket() as reserved:
             reserved.bind(("127.0.0.1", 0))
-            e = S.ep("http://127.0.0.1:%d/v1" % reserved.getsockname()[1])
-            self.assertEqual(self.code(lambda: T.probe(e, None, 5.0)).code, "offline")
-            self.assertEqual(self.code(lambda: T.generate(
-                e, None, body(), time.monotonic() + 5, threading.Event())).code, "offline")
+            port = reserved.getsockname()[1]
+            e = S.ep("http://127.0.0.1:%d/v1" % port)
+            latency = _refusal_latency(port)
+            if latency is not None:
+                budget = max(5.0, latency * 3 + 1.0)
+                self.assertEqual(self.code(lambda: T.probe(e, None, budget)).code, "offline")
+                self.assertEqual(self.code(lambda: T.generate(
+                    e, None, body(), time.monotonic() + budget, threading.Event())).code, "offline")
+            else:
+                class _Refused(socket.socket):
+                    def connect(self, _sa):
+                        raise ConnectionRefusedError(111, "Connection refused")
+                res = S.resolver_to("127.0.0.1")
+                with patch("socket.socket", _Refused):
+                    self.assertEqual(self.code(lambda: T.probe(e, None, 5.0, resolver=res)).code,
+                                     "offline")
+                    self.assertEqual(self.code(lambda: T.generate(
+                        e, None, body(), time.monotonic() + 5, threading.Event(),
+                        resolver=res)).code, "offline")
 
         def boom(*a, **k):
             raise socket.gaierror(-2, "x")

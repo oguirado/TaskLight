@@ -2,6 +2,7 @@
 import builtins
 import io
 import os
+import unittest
 from unittest import mock
 
 from bridge.room.ext.artifact import artifact_read
@@ -31,6 +32,15 @@ class ArtifactOracle(ProjectCase):
         self.record_receipt()
         with windows_filesystem():
             self.assertEqual(self.artifact()["text"], data.decode())
+        if os.name == "nt":
+            # The POSIX simulation fabricates the reparse point; on Windows a
+            # real junction destination proves the same refusal.
+            elsewhere = self.home / "artifacts-target"
+            os.rename(self.project / "artifacts", elsewhere)
+            import _winapi
+            _winapi.CreateJunction(str(elsewhere), str(self.project / "artifacts"))
+            self.assert_artifact_error(code="bad_args")
+            return
         with windows_filesystem(self.project / "artifacts"):
             self.assert_artifact_error(code="bad_args")
 
@@ -95,6 +105,7 @@ class ArtifactOracle(ProjectCase):
         self.assertEqual(reply["text"], data.decode())
         self.assertEqual(reply["sha256"], actual)
 
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "requires a POSIX filesystem FIFO")
     def test_m1_refuses_recorded_fifo_without_blocking(self):
         fifo = self.project / ARTIFACT
         os.mkfifo(fifo)

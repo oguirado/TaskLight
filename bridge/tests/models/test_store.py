@@ -3,6 +3,7 @@ import ctypes
 import json, os, pathlib, stat
 from ctypes import wintypes
 from types import SimpleNamespace
+import unittest
 from unittest import mock
 from . import support as S
 from bridge.models import _windows_acl, store
@@ -14,7 +15,7 @@ def mode(p):
     return stat.S_IMODE(os.stat(p).st_mode)
 
 
-from bridge.tests.xplat_support import PrivatePermissionsOracle, windows_filesystem
+from bridge.tests.xplat_support import PrivatePermissionsOracle, loosen_windows_acl, windows_filesystem
 
 
 class WindowsStore(S.Base):
@@ -59,6 +60,9 @@ class WindowsStore(S.Base):
         self.assertEqual([call.args[0].value for call in free.call_args_list],
                          [ctypes.addressof(owner_sid), address])
 
+    @unittest.skipIf(os.name == 'nt',
+                     '8.3 short-name aliases are volume-dependent and cannot be fabricated portably; '
+                     'the canonical home logic is exercised on POSIX through the simulation')
     def test_windows_store_reads_and_writes_under_canonical_home(self):
         store.save_endpoints(self.home, [OK])
         alias = self.home.with_name("HOME~1")
@@ -77,6 +81,10 @@ class WindowsStore(S.Base):
     def test_windows_load_refusal_has_no_platform_unavailable_message(self):
         store.save_endpoints(self.home, [OK])
         (self.home / "models" / "endpoints.json").chmod(0o644)
+        if os.name == "nt":
+            # chmod is a no-op for Windows ACLs; loosen the DACL natively so
+            # the owner-only verification refuses the same file.
+            loosen_windows_acl(self.home / "models" / "endpoints.json")
         acl = SimpleNamespace(available=lambda: True, PrivatePermissions=PrivatePermissionsOracle)
         with windows_filesystem(), mock.patch.object(store, "_windows_acl", acl):
             with self.assertRaises(store._Refused) as exc:
@@ -88,6 +96,8 @@ class WindowsStore(S.Base):
         path = self.home / "models" / "endpoints.json"
         before = path.read_bytes()
         path.chmod(0o644)
+        if os.name == "nt":
+            loosen_windows_acl(path)
         acl = SimpleNamespace(available=lambda: True, PrivatePermissions=PrivatePermissionsOracle)
         with windows_filesystem(), mock.patch.object(store, "_windows_acl", acl):
             with self.assertRaises(ValueError) as exc:
@@ -99,7 +109,8 @@ class WindowsStore(S.Base):
         store.save_endpoints(self.home, [OK])
         path = self.home / "models" / "endpoints.json"
         before = path.read_bytes()
-        with windows_filesystem():
+        with windows_filesystem(), \
+                mock.patch.object(store._windows_acl, "available", return_value=False):
             self.assertEqual(store.load(self.home), {"endpoints": [], "keys": {}, "refused": True})
             with self.assertRaisesRegex(ValueError, "verify private model store"):
                 store.save_endpoints(self.home, [])
@@ -107,6 +118,17 @@ class WindowsStore(S.Base):
 
 
     def test_windows_store_checks_owner_and_private_permissions(self):
+        if os.name == "nt":
+            # Real ACL path: a store the product created must load, and a
+            # natively loosened file (Everyone-allowed protected DACL) must be
+            # refused by the owner and private-permission verification.
+            store.save_endpoints(self.home, [OK])
+            store.set_key(self.home, "a1", "private-value")
+            self.assertEqual(store.load(self.home)["keys"], {"a1": "private-value"})
+            path = self.home / "models" / "keys.json"
+            loosen_windows_acl(path)
+            self.assertTrue(store.load(self.home)["refused"])
+            return
         acl = mock.Mock(available=lambda: True, PrivatePermissions=PrivatePermissionsOracle)
         with windows_filesystem(), mock.patch.object(store, "_windows_acl", acl):
             store.save_endpoints(self.home, [OK])
@@ -121,6 +143,7 @@ class WindowsStore(S.Base):
 
 
 class Layout(S.Base):
+    @unittest.skipIf(os.name == 'nt', 'POSIX file modes are not enforced on Windows')
     def test_save_and_load_roundtrip_with_perms(self):
         old = os.umask(0)
         try:
@@ -256,17 +279,20 @@ class Refusal(S.Base):
         self.assertFalse(st["refused"])
         self.assertEqual([e["id"] for e in st["endpoints"]], ["a1"])
 
+    @unittest.skipIf(os.name == 'nt', 'POSIX file modes are not enforced on Windows')
     def test_endpoints_file_group_or_world_readable(self):
         for m in (0o644, 0o640, 0o604, 0o660, 0o666):
             S.write_store(self.home, [OK], {"a1": "kk"}, file_mode=0o600)
             os.chmod(self.home / "models" / "endpoints.json", m)
             self.refused()
 
+    @unittest.skipIf(os.name == 'nt', 'POSIX file modes are not enforced on Windows')
     def test_keys_file_loose(self):
         S.write_store(self.home, [OK], {"a1": "kk"})
         os.chmod(self.home / "models" / "keys.json", 0o644)
         self.refused()
 
+    @unittest.skipIf(os.name == 'nt', 'POSIX file modes are not enforced on Windows')
     def test_directory_loose(self):
         for m in (0o755, 0o750, 0o705):
             S.write_store(self.home, [OK], {"a1": "kk"})

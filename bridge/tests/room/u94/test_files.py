@@ -2,6 +2,7 @@
 import errno
 import os
 import stat
+import unittest
 from pathlib import Path
 from unittest.mock import patch
 
@@ -36,12 +37,26 @@ class FileExport(Case):
         for name, data in self.expected().items():
             self.assertEqual((target / name).read_bytes(), data)
         before = tree(self.tmp)
+        if os.name == "nt":
+            # The POSIX simulation fabricates reparse points; on Windows the
+            # refusal is proven with a real junction destination instead (a
+            # file reparse point cannot be fabricated portably).
+            elsewhere = self.tmp / "junction-target"
+            os.rename(target, elsewhere)
+            import _winapi
+            _winapi.CreateJunction(str(elsewhere), str(target))
+            self.assert_file_error("bad_args", "exports/child")
+            self.assertEqual(tree(self.tmp), before)
+            return
         with windows_filesystem(target):
             self.assert_file_error("bad_args", "exports/child")
         with windows_filesystem(target / "PLAN.md"):
             self.assert_file_error("bad_args", "exports")
         self.assertEqual(tree(self.tmp), before)
 
+    @unittest.skipIf(os.name == 'nt',
+                     '8.3 short-name aliases are volume-dependent and cannot be fabricated portably; '
+                     'the canonical home logic is exercised on POSIX through the simulation')
     def test_windows_snapshot_reads_under_canonical_home(self):
         self.seed()
         expected = store.read("demo")[0]
@@ -54,6 +69,9 @@ class FileExport(Case):
                     export._read_snapshot("demo")
                 self.assertEqual(exc.exception.code, "export_failed")
 
+    @unittest.skipIf(os.name == 'nt',
+                     '8.3 short-name aliases are volume-dependent and cannot be fabricated portably; '
+                     'the canonical home logic is exercised on POSIX through the simulation')
     def test_windows_export_uses_canonical_home_for_absolute_destination(self):
         self.seed()
         alias = self.home.with_name("HOME~1")
@@ -68,6 +86,9 @@ class FileExport(Case):
         self.assertTrue((target / "PLAN.md").is_file())
         self.assertFalse(alias.exists())
 
+    @unittest.skipIf(os.name == 'nt',
+                     'a journal is a regular file and Windows has no portable way to fabricate a '
+                     'file reparse point; the refusal is exercised on POSIX through the simulation')
     def test_windows_export_refuses_reparse_journal(self):
         journal = self.seed()
         before = tree(self.tmp)
@@ -166,6 +187,11 @@ class FileExport(Case):
         self.seed()
         for name in ("PLAN.md", "MEMORY.md"):
             for kind in ("directory", "fifo"):
+                if kind == "fifo" and not hasattr(os, "mkfifo"):
+                    # FIFOs are a POSIX facility; Windows exposes no os.mkfifo,
+                    # so the non-regular-output rejection there is exercised by
+                    # the directory subtest instead.
+                    continue
                 with self.subTest(name=name, kind=kind):
                     target = self.home / (name + "-" + kind)
                     target.mkdir()

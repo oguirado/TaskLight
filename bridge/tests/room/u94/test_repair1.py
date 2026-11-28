@@ -2,6 +2,7 @@
 import errno
 import os
 import stat
+import unittest
 from unittest.mock import patch
 
 from bridge.plan.fold import fold_plan
@@ -64,6 +65,7 @@ class RepairFileExport(Case):
             function(*args)
         self.assertEqual(raised.exception.code, code)
 
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "requires a POSIX filesystem FIFO")
     def test_fifo_swapped_after_stat_is_opened_without_blocking_and_rejected(self):
         self.seed()
         target = self.old_outputs()
@@ -107,12 +109,24 @@ class RepairFileExport(Case):
             (export.room_export, ({"room": "demo", "agent": "reader", "what": "memory"},)),
             (export.memory_history, ({"room": "demo", "agent": "reader", "section": "goal"},)),
         ]
-        with patch.object(store, "read", side_effect=PermissionError(errno.EACCES, "read denied")):
+        if os.name == "nt":
+            # The Windows snapshot read goes through the pinned directory
+            # handle, so the read boundary is windows_directory there.
+            from bridge.ctx import paths as ctx_paths
+            patcher = patch.object(ctx_paths, "windows_directory",
+                                   side_effect=PermissionError(errno.EACCES, "read denied"))
+        else:
+            patcher = patch.object(store, "read",
+                                   side_effect=PermissionError(errno.EACCES, "read denied"))
+        with patcher:
             for function, args in readers:
                 with self.subTest(function=function.__name__):
                     self.assert_room_error("export_failed", function, *args)
         self.assertEqual(tree(self.tmp), before)
 
+    @unittest.skipIf(os.name == 'nt',
+                     'the staging discipline is exercised through POSIX fd primitives; the Windows '
+                     'path pins kernel handles that cannot be intercepted portably')
     def test_successful_staging_close_eio_is_translated_and_stage_cleaned(self):
         self.seed()
         self.old_outputs()
@@ -138,6 +152,9 @@ class RepairFileExport(Case):
         self.assertEqual(len(failures), 1)
         self.assertEqual(tree(self.tmp), before)
 
+    @unittest.skipIf(os.name == 'nt',
+                     'the staging discipline is exercised through POSIX fd primitives; the Windows '
+                     'path pins kernel handles that cannot be intercepted portably')
     def test_existing_output_close_eio_is_translated_without_changes(self):
         self.seed()
         self.old_outputs()
@@ -157,6 +174,9 @@ class RepairFileExport(Case):
         self.assertEqual(len(failures), 1)
         self.assertEqual(tree(self.tmp), before)
 
+    @unittest.skipIf(os.name == 'nt',
+                     'the staging discipline is exercised through POSIX fd primitives; the Windows '
+                     'path pins kernel handles that cannot be intercepted portably')
     def test_directory_close_failure_is_reported_after_all_fds_are_closed(self):
         self.seed()
         real_open, real_close = os.open, os.close
@@ -183,6 +203,9 @@ class RepairFileExport(Case):
         self.assertEqual(len(failures), 1)
         self.assertFalse(any(p.name.startswith(".u94-") for p in self.home.rglob("*")))
 
+    @unittest.skipIf(os.name == 'nt',
+                     'the staging discipline is exercised through POSIX fd primitives; the Windows '
+                     'path pins kernel handles that cannot be intercepted portably')
     def test_cleanup_close_failure_preserves_bad_args(self):
         self.seed()
         target = self.old_outputs()

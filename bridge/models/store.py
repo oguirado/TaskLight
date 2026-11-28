@@ -12,6 +12,7 @@ owned by the current user, with links refused. Any defect refuses the whole stor
 (including an unpaired surrogate in any endpoint string: the relay then serves no endpoint and model_hello is empty).
 Writes: O_CREAT|O_EXCL|O_NOFOLLOW temp file + fsync + os.replace.
 """
+import errno
 import json
 import os
 import secrets
@@ -250,6 +251,11 @@ def _write(home, name, obj):
     if os.name == "nt":
         if not _private_store_supported():
             raise ValueError(_PRIVATE_STORE_UNAVAILABLE)
+        if os.path.lexists(home) and not os.path.isdir(home):
+            # A CW_HOME that exists as a non-directory is an I/O failure (the
+            # POSIX path raises NotADirectoryError from _ensure_dir here), not
+            # a store-defect refusal: the store cannot exist beneath it.
+            raise NotADirectoryError(errno.ENOTDIR, "CW_HOME is not a directory")
         _write_windows(home, name, data)
         return
     dfd = _ensure_dir(home)

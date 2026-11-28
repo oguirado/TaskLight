@@ -1,4 +1,5 @@
 """CL M6–M7 through the wave command boundary."""
+import contextlib
 import json
 import os
 import subprocess
@@ -36,7 +37,19 @@ class WaveOracle(RoomCase):
         argv = ["--manifest", str(path)]
         if public:
             argv.insert(0, "wave")
-        with mock.patch.object(subprocess, "Popen", side_effect=spawn):
+
+        def synthetic_launch(command, jobs, **streams):
+            # The Windows launch path pins a kernel job object to a real
+            # process handle; route it through the same synthetic spawn so the
+            # wave wait loop runs against the fixture children unchanged.
+            return spawn(command, **streams), mock.Mock(terminate=lambda: None)
+
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(mock.patch.object(subprocess, "Popen", side_effect=spawn))
+            if os.name == "nt":
+                from bridge.room.ext import supervise
+                stack.enter_context(mock.patch.object(supervise, "_launch_windows",
+                                                      side_effect=synthetic_launch))
             return self.invoke(entry, argv)
 
     def assert_rejection(self, manifest, index=None):

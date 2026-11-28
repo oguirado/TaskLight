@@ -4,6 +4,8 @@ import io
 import json
 import os
 from contextlib import redirect_stderr, redirect_stdout
+import unittest
+
 from unittest.mock import patch
 
 from bridge.room import family, store
@@ -102,6 +104,10 @@ class NegativeOracle(ScenarioCase):
                          {"conformance": {"ok": False, "findings": []}}, 6)
 
 
+@unittest.skipIf(os.name != 'posix', 'recipient-owned mailbox requires POSIX directory durability')
+    # The recipient-owned mailbox needs POSIX directory durability
+    # (dir_fd, O_DIRECTORY, flock); the product refuses it on non-POSIX
+    # platforms by design, so the contract is only observable on POSIX.
 class MailboxStopOracle(ScenarioCase):
     def configure(self, scenario, selected_slice=1):
         endpoint = scenario.home / "family" / "board"

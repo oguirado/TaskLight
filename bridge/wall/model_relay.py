@@ -63,6 +63,12 @@ def _resolve_home(mcfg, home):
     env = os.environ.get("CW_HOME")
     if env:
         return env
+    if os.name == "nt":
+        # ntpath.expanduser ignores HOME; the wall tooling redirects the
+        # home through it, so an explicit HOME must win on Windows too.
+        home = os.environ.get("HOME")
+        if home:
+            return os.path.join(home, ".context-wall")
     return os.path.join(os.path.expanduser("~"), ".context-wall")
 
 

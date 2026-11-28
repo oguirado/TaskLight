@@ -469,10 +469,12 @@ def _wait_for_child(child, options, spawned_at, lifecycle, signals, result, grou
             if reason is None:
                 return child.wait(), None
             result.observe_exit(now)
-            # If procfs is unavailable, reap once the group KILL has
-            # been sent and the leader has exited.
-            if killed and (not sys.platform.startswith("linux")
-                           or _group_has_live_members(child.pid) is not True):
+            # _group_has_live_members returns None where procfs is absent
+            # (BSD-derived kernels), so the probe itself decides: a None or
+            # False answer reaps once the group KILL has been sent and the
+            # leader has exited. Keeping the probe on every platform gives
+            # Linux zombie detection and non-procfs systems the same path.
+            if killed and _group_has_live_members(child.pid) is not True:
                 return child.wait(), reason
         elif reason is None and now >= next_beat:
             lifecycle.emit("alive")

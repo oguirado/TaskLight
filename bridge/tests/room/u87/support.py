@@ -118,7 +118,9 @@ def create_args(**changes):
 
 def tree_bytes(home):
     home = Path(home)
-    return {str(p.relative_to(home)): p.read_bytes()
+    # Relative keys are compared against posix-spelled expectations, so the
+    # mapping must use '/' separators on every platform.
+    return {p.relative_to(home).as_posix(): p.read_bytes()
             for p in home.rglob('*') if p.is_file()}
 
 

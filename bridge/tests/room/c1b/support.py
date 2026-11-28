@@ -48,8 +48,15 @@ class RunCase(unittest.TestCase):
     @staticmethod
     def cleanup_process(process):
         # Kill the isolated process group even when only a descendant survived.
+        kill_group = getattr(os, "killpg", None)
+        kill_number = getattr(signal, "SIGKILL", signal.SIGTERM)
         try:
-            os.killpg(process.pid, signal.SIGKILL)
+            if kill_group is not None:
+                kill_group(process.pid, kill_number)
+            else:
+                # Windows has no process groups; the job object the wrapper
+                # creates on that platform already bounds the whole tree.
+                process.kill()
         except ProcessLookupError:
             pass
         try:
@@ -123,6 +130,12 @@ class RunCase(unittest.TestCase):
         return subprocess.CompletedProcess(process.args, process.returncode, out, err)
 
     def probe(self, options=None, *, beat=15, code=0, fail=(), parent_seam=False):
+        if os.name != "posix":
+            # The virtual clock fixture substitutes stdlib boundaries only; the
+            # Windows launch path pins kernel job-object handles to a real
+            # child process, which the synthetic fixture child cannot offer.
+            raise unittest.SkipTest(
+                "virtual clock fixture requires the POSIX launch path")
         report_path = self.scratch / "probe.json"
         configuration = {"report": str(report_path), "beat": beat, "code": code,
                          "fail": list(fail), "parent_seam": parent_seam}

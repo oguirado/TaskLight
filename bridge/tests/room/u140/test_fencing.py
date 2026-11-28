@@ -2,7 +2,10 @@
 import copy
 import io
 import json
+import os
 from contextlib import redirect_stderr, redirect_stdout
+import unittest
+
 from unittest.mock import patch
 
 from bridge.plan import fold_plan
@@ -141,6 +144,10 @@ for tool in ("task_add", "task_update", "task_claim", "task_release",
     setattr(DispatcherFencing, "test_a8_dispatcher_" + tool, dispatcher_case(tool))
 
 
+@unittest.skipIf(os.name != 'posix', 'recipient-owned mailbox requires POSIX directory durability')
+    # The recipient-owned mailbox needs POSIX directory durability
+    # (dir_fd, O_DIRECTORY, flock); the product refuses it on non-POSIX
+    # platforms by design, so the contract is only observable on POSIX.
 class MailboxBoundary(RoomCase):
     def configure(self, selected=1):
         directory = self.home / "family" / "board"

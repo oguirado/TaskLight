@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import unittest
 
 from .support import ArtifactCase, HERE, ROOT, configure_launcher
 
@@ -31,6 +32,11 @@ else:
 
 class LauncherExamples(ArtifactCase):
     def launch(self, *, hostile=False, mode="inspect", existing=None):
+        if os.name != "posix":
+            # The documented user-owned launcher is a POSIX sh script; Windows
+            # cannot execute shebang scripts, so the bound launcher example is
+            # only observable on POSIX.
+            raise unittest.SkipTest("documented launcher requires a POSIX shell")
         entry = self.registration()
         source = self.launcher()
         self.assertFalse(Path(entry["command"]).name in ("python", "python3")

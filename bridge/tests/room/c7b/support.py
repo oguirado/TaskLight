@@ -73,9 +73,15 @@ class ProjectCase(RoomCase):
         super().setUp()
         self.project = self.home / "project"
         (self.project / "artifacts").mkdir(parents=True)
-        original_cwd = os.open(".", os.O_RDONLY | os.O_DIRECTORY)
-        self.addCleanup(os.close, original_cwd)
-        self.addCleanup(os.fchdir, original_cwd)
+        if hasattr(os, "O_DIRECTORY") and hasattr(os, "fchdir"):
+            original_cwd = os.open(".", os.O_RDONLY | os.O_DIRECTORY)
+            self.addCleanup(os.close, original_cwd)
+            self.addCleanup(os.fchdir, original_cwd)
+        else:
+            # Windows cannot open a directory through os.open and has no
+            # fchdir; restore the working directory by path there.
+            original_cwd = os.getcwd()
+            self.addCleanup(os.chdir, original_cwd)
         os.chdir(self.project)
 
     def write_artifact(self, data, path=ARTIFACT):

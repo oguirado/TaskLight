@@ -3,11 +3,13 @@ import contextlib
 import copy
 import io
 import json
+import os
 import signal
 import subprocess
 from unittest import mock
 
 from bridge.room import __main__ as cli
+from bridge.room.ext import supervise
 from .support import RESULT, RoomCase
 
 
@@ -61,15 +63,34 @@ class SupervisorOracle(RoomCase):
             arguments += ["--result-file", str(result_file)]
         arguments += ["--", "synthetic-child", "literal-child-argument"]
         out, err = io.StringIO(), io.StringIO()
-        with mock.patch.object(subprocess, "Popen", return_value=child) as launched:
+
+        # The Windows launch path pins a kernel job object to a real process
+        # handle, which a synthetic child cannot offer. Substitute the launch
+        # boundary so the same wait loop runs against the synthetic child.
+        launched_windows = []
+
+        def synthetic_launch(command, jobs, **streams):
+            launched_windows.append(command)
+            return child, mock.Mock(terminate=lambda: None)
+
+        stack = contextlib.ExitStack()
+        with stack:
+            launched = stack.enter_context(mock.patch.object(subprocess, "Popen",
+                                                             return_value=child))
+            if os.name == "nt":
+                stack.enter_context(mock.patch.object(supervise, "_launch_windows",
+                                                      side_effect=synthetic_launch))
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 try:
                     exit_code = cli.main(arguments)
                 except SystemExit as exc:
                     exit_code = exc.code
-        self.assertEqual(launched.call_count, 1, "M2 --result-file must be accepted and the child must run")
-        self.assertEqual(launched.call_args.args[0], ["synthetic-child", "literal-child-argument"])
-        self.assertFalse(launched.call_args.kwargs.get("shell", False))
+        commands = launched_windows if os.name == "nt" else [call.args[0] for call in
+                                                             [launched.call_args]]
+        self.assertEqual(len(commands), 1, "M2 --result-file must be accepted and the child must run")
+        self.assertEqual(commands[0], ["synthetic-child", "literal-child-argument"])
+        if os.name != "nt":
+            self.assertFalse(launched.call_args.kwargs.get("shell", False))
         self.assertEqual(exit_code, code if code >= 0 else 128 - code, "M2 child exit code must survive result handling")
         self.assertEqual(out.getvalue(), "", "M2 supervisor must not add stdout")
         events = self.events()

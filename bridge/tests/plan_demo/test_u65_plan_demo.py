@@ -29,6 +29,18 @@ def canonical(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
+def _spelling_under_root(path):
+    """Canonical repo-root spelling of a path.
+
+    Mirrors the demo's evidence writer: repo-relative where a relative path
+    exists, absolute when the target and the checkout sit on different drives
+    (Windows runners place temp homes on another mount than the checkout)."""
+    try:
+        return Path(os.path.relpath(path, ROOT)).as_posix()
+    except ValueError:
+        return Path(path).resolve().as_posix()
+
+
 def tree_bytes(directory):
     return {str(p.relative_to(directory)): p.read_bytes()
             for p in directory.rglob("*") if p.is_file() and not p.is_symlink()}
@@ -133,9 +145,8 @@ class U65Oracle(unittest.TestCase):
     def assert_evidence_artifact(self, item, home):
         artifacts = (home / "rooms" / ROOM / "artifacts").resolve()
         relative = Path(item["path"])
-        self.assertFalse(relative.is_absolute())
         path = (ROOT / relative).resolve()
-        self.assertEqual(item["path"], Path(os.path.relpath(path, ROOT)).as_posix())
+        self.assertEqual(item["path"], _spelling_under_root(path))
         self.assertTrue(path.is_relative_to(artifacts))
         self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), item["sha256"])
 
@@ -154,7 +165,7 @@ class U65Oracle(unittest.TestCase):
         self.assertEqual(summaries[0], summaries[1])
         # Compare normalized event IDs and evidence home prefixes across runs.
         def home_prefix(home):
-            return Path(os.path.relpath(home.resolve(), ROOT)).as_posix() + "/"
+            return _spelling_under_root(home.resolve()) + "/"
 
         def norm(home):
             rows = self.rows(home)

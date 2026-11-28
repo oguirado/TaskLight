@@ -85,7 +85,7 @@ def _lifecycle(payload):
 def _save_state(path, state):
     fd, temporary = tempfile.mkstemp(prefix=".codex-native-", dir=os.path.dirname(path))
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
             stream.write(_canonical(state) + "\n")
             stream.flush()
             os.fsync(stream.fileno())

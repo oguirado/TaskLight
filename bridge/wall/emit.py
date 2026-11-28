@@ -386,7 +386,7 @@ def _rate_wait(spool_dir, project):
                 stamps.append(now)
                 data[project] = stamps
                 tmp = "%s.tmp.%d" % (rate_path, os.getpid())
-                with open(tmp, "w", encoding="utf-8") as fh:
+                with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
                     fh.write(canonical_json(data))
                     fh.flush()
                     os.fsync(fh.fileno())
@@ -422,7 +422,7 @@ def _read_seq_file(path):
 
 def _write_seq_file(path, data):
     tmp = "%s.tmp.%d" % (path, os.getpid())
-    with open(tmp, "w", encoding="utf-8") as fh:
+    with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(canonical_json(data))
         fh.flush()
         os.fsync(fh.fileno())
@@ -596,7 +596,7 @@ def _emit_inner(project, kind, text, source, config, _clock, _disable):
                     stamps.append(now)
                     rdata[project] = stamps
                     tmp = "%s.tmp.%d" % (rate_path, os.getpid())
-                    with open(tmp, "w", encoding="utf-8") as fh:
+                    with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
                         fh.write(canonical_json(rdata))
                         fh.flush()
                         os.fsync(fh.fileno())

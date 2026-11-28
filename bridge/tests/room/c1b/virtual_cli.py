@@ -108,7 +108,9 @@ class Process:
         self.send_signal(signal.SIGTERM)
 
     def kill(self):
-        self.send_signal(signal.SIGKILL)
+        # Windows builds expose no SIGKILL constant; the numeric 9 keeps the
+        # synthetic child's signal bookkeeping identical on every platform.
+        self.send_signal(getattr(signal, "SIGKILL", 9))
 
     def __enter__(self):
         return self

@@ -117,7 +117,7 @@ def _save_timestamp(path, now):
     directory = os.path.dirname(path)
     fd, temporary = tempfile.mkstemp(prefix=".claude-native-", dir=directory)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
             stream.write(_canonical({"last_alive": now}) + "\n")
             stream.flush()
             os.fsync(stream.fileno())

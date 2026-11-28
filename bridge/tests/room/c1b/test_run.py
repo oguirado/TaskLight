@@ -110,7 +110,15 @@ for _code in (2, 7, 23, 255):
 
 
 def signal_case(name, mode):
+    import os
+    import unittest
+
     def test(self):
+        if os.name != "posix":
+            # Windows cannot deliver catchable SIGINT/SIGTERM to a child: the
+            # console-control and job-object model has no POSIX signal
+            # semantics, so the 128+n exit preservation is unobservable there.
+            raise unittest.SkipTest("POSIX signal delivery is unavailable on this platform")
         if mode == "self":
             result = self.invoke(child=self.child("self-signal", name))
         else:

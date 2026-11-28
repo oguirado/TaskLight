@@ -357,7 +357,7 @@ def _write_install_file(target, text, mode):
     # publishing the file without following the target as a symlink.
     fd, temporary = tempfile.mkstemp(dir=target.parent, prefix=target.name + ".", suffix=".tmp")
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
             stream.write(text)
         if _posix_modes():
             os.chmod(temporary, mode)
@@ -518,7 +518,7 @@ def main(argv=None):
                 except FileExistsError:
                     pass  # A concurrent installer created it; preserve its content.
                 else:
-                    with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                    with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
                         stream.write(json.dumps(config, indent=2) + "\n")
                     config_created = True
         except OSError:

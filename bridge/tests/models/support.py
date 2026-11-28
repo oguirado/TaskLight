@@ -147,8 +147,34 @@ def ep(fake_or_url=None, id="fake", kind="local-openai-compatible", **kw):
 
 
 def write_store(home, endpoints, keys=None, dir_mode=0o700, file_mode=0o600):
-    """Direct fixture writer: <home>/models/{endpoints,keys}.json with explicit modes."""
+    """Direct fixture writer: <home>/models/{endpoints,keys}.json with explicit modes.
+
+    On Windows the POSIX mode arguments are meaningless; the store is created
+    through the product's owner-only ACL helper so the fixture produces a
+    store the Windows load path accepts (inherited profile ACLs are refused
+    by design and must not become a fixture shortcut)."""
     d = pathlib.Path(home) / "models"
+    if os.name == "nt":
+        from bridge.models import _windows_acl
+        permissions = _windows_acl.PrivatePermissions()
+        d.parent.mkdir(parents=True, exist_ok=True)
+        if not d.is_dir():
+            permissions.create_directory(str(d))
+        for name, payload in (("endpoints.json",
+                               json.dumps({"v": 1, "endpoints": endpoints}).encode("utf-8")),
+                              ("keys.json", None if keys is None else
+                               json.dumps({"v": 1, "keys": keys}).encode("utf-8"))):
+            if payload is None:
+                continue
+            target = d / name
+            if target.exists():
+                target.unlink()
+            fd = permissions.create_file(str(target))
+            try:
+                os.write(fd, payload)
+            finally:
+                os.close(fd)
+        return d
     d.mkdir(parents=True, exist_ok=True)
     os.chmod(d, dir_mode)
     (d / "endpoints.json").write_text(json.dumps({"v": 1, "endpoints": endpoints}))

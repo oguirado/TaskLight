@@ -22,6 +22,10 @@ HERE = Path(__file__).resolve().parent
 MESSAGE = "not_conformant: terminal agent requires a fresh deployment with a new run_id"
 
 
+@unittest.skipIf(os.name != 'posix', 'recipient-owned mailbox requires POSIX directory durability')
+    # The recipient-owned mailbox needs POSIX directory durability
+    # (dir_fd, O_DIRECTORY, flock); the product refuses it on non-POSIX
+    # platforms by design, so the contract is only observable on POSIX.
 class AdmissionCase(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix=".case-", dir=HERE)

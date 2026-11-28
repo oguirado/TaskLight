@@ -143,7 +143,10 @@ def git(cwd, *args):
 
 
 def clk_tck():
-    return os.sysconf("SC_CLK_TCK")
+    if hasattr(os, "sysconf"):
+        return os.sysconf("SC_CLK_TCK")
+    # Windows has no sysconf; the fixture only needs a consistent tick scale.
+    return 100
 
 
 def make_proc(proc_root, pid, comm="proc", starttime_ticks=0, rss_kib=2048, state="S"):

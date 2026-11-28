@@ -19,6 +19,7 @@ class StateGitTests(TmpCase):
         git(repo, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "c1")
         return repo
 
+    @unittest.skipIf(os.name != 'posix', 'ctx state pins git directories with POSIX dir-fd primitives, unavailable on Windows')
     def test_P9_git_facts(self):
         repo = self.mkrepo()
         self.w("repo/tracked.txt", "two\n")      # tracked edit
@@ -34,11 +35,13 @@ class StateGitTests(TmpCase):
         self.assertEqual(f["dirty"], 1)
         self.assertIs(type(f["dirty"]), int)
 
+    @unittest.skipIf(os.name != 'posix', 'ctx state pins git directories with POSIX dir-fd primitives, unavailable on Windows')
     def test_clean_repo_dirty_zero(self):
         repo = self.mkrepo()
         self.w("repo/untracked.txt", "u\n")
         self.assertEqual(D(state(repo, self.roots))["facts"]["dirty"], 0)
 
+    @unittest.skipIf(os.name != 'posix', 'ctx state pins git directories with POSIX dir-fd primitives, unavailable on Windows')
     def test_staged_and_unstaged_both_count(self):
         repo = self.mkrepo()
         self.w("repo/tracked.txt", "two\n")
@@ -46,6 +49,7 @@ class StateGitTests(TmpCase):
         self.w("repo/other.txt", "changed\n")
         self.assertEqual(D(state(repo, self.roots))["facts"]["dirty"], 2)
 
+    @unittest.skipIf(os.name != 'posix', 'ctx state pins git directories with POSIX dir-fd primitives, unavailable on Windows')
     def test_detached_branch_empty(self):
         repo = self.mkrepo()
         git(repo, "checkout", "-q", "--detach")
@@ -64,6 +68,7 @@ class StateGitTests(TmpCase):
 
 
 class StateGitDegradedTests(TmpCase):
+    @unittest.skipIf(os.name != 'posix', 'ctx state pins git directories with POSIX dir-fd primitives, unavailable on Windows')
     def test_git_missing_is_124(self):
         d = os.path.join(self.root, "fakerepo")
         os.makedirs(os.path.join(d, ".git"))

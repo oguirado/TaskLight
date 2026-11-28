@@ -109,7 +109,7 @@ def _persist_noops(path, receipts):
     directory = os.path.dirname(path)
     fd, temporary = tempfile.mkstemp(prefix=".lifecycle-noops-", dir=directory)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
             json.dump(receipts, stream, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
             stream.write("\n")
             stream.flush()

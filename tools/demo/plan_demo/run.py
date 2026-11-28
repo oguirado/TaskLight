@@ -92,8 +92,15 @@ def _assert_contained(path: Path, home_resolved: Path) -> None:
 
 def _write_evidence(target: Path) -> dict:
     target.write_bytes(EVIDENCE_BODY)
+    try:
+        relative = os.path.relpath(target, REPO_ROOT)
+    except ValueError:
+        # On Windows the evidence target and the checkout can sit on different
+        # drives (temp on one mount, repo on another); relpath cannot cross
+        # mounts, so record the absolute path instead.
+        relative = target
     return {
-        "path": Path(os.path.relpath(target, REPO_ROOT)).as_posix(),
+        "path": Path(relative).as_posix(),
         "sha256": hashlib.sha256(EVIDENCE_BODY).hexdigest(),
     }
 

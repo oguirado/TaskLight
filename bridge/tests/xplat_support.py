@@ -26,8 +26,58 @@ class PrivatePermissionsOracle:
         return os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
 
 
+def loosen_windows_acl(path):
+    """Replace an object's DACL with a protected Everyone-allowed one (Windows).
+
+    This is the native counterpart of chmod 0o644 on POSIX: the owner check
+    still passes but the owner-only permission verification must refuse the
+    object afterwards. No-op (assert-free) on other platforms."""
+    if os.name != "nt":
+        return
+    import ctypes
+    from ctypes import wintypes
+
+    security = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+
+    def bind(library, name, result, *args):
+        function = getattr(library, name)
+        function.restype = result
+        function.argtypes = args
+        return function
+
+    from_string = bind(security, "ConvertStringSecurityDescriptorToSecurityDescriptorW",
+                       wintypes.BOOL, wintypes.LPCWSTR, wintypes.DWORD,
+                       ctypes.POINTER(wintypes.LPVOID), ctypes.POINTER(wintypes.DWORD))
+    set_info = bind(security, "SetNamedSecurityInfoW", wintypes.DWORD, wintypes.LPCWSTR,
+                    wintypes.DWORD, wintypes.LPVOID, wintypes.LPVOID,
+                    ctypes.POINTER(wintypes.c_void_p), wintypes.LPVOID)
+    local_free = bind(kernel, "LocalFree", wintypes.HANDLE, wintypes.HANDLE)
+    descriptor = wintypes.LPVOID()
+    # Protected DACL granting FILE_ALL_ACCESS to Everyone: the owner is
+    # unchanged, so only the permission verification can refuse this object.
+    if not from_string("D:P(A;;FA;;;WD)", 1, ctypes.byref(descriptor), None):
+        raise OSError(ctypes.get_last_error(), "cannot build the loosened DACL")
+    try:
+        # SE_FILE_OBJECT, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION
+        if set_info(str(path), 1, 4 | 0x80000000, None, None,
+                    ctypes.cast(descriptor, ctypes.POINTER(wintypes.c_void_p)),
+                    None) != 0:
+            raise OSError(ctypes.get_last_error(), "cannot replace the DACL")
+    finally:
+        local_free(descriptor)
+
+
 @contextmanager
 def windows_filesystem(reparse=None, *, alias=None):
+    if os.name == "nt":
+        # On a real Windows host the product already takes its native path:
+        # the simulation below stands in for Windows semantics that POSIX
+        # lacks (directory pins via os.open, owner checks via getuid), so
+        # patching here would only break the code under test. The alias and
+        # reparse arguments remain meaningful only on POSIX hosts.
+        yield
+        return
     from bridge.ctx import paths
 
     open_file = os.open

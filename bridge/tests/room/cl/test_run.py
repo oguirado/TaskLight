@@ -4,6 +4,7 @@ import os
 import signal
 import subprocess
 import sys
+import unittest
 from unittest import mock
 
 from .support import BoundExceeded, ROOT, RoomCase, TERMINAL, VirtualGroup
@@ -35,12 +36,16 @@ class RunOracle(RoomCase):
         self.assertEqual(result.stderr, bytes([0, 255, 10]))
         return identity
 
+    @unittest.skipIf(os.name != 'posix',
+                 'POSIX session and process-group semantics (setsid/getsid) are unavailable on Windows')
     def test_m1_default_is_an_owned_session_and_preserves_binary_io_and_argv(self):
         pid, sid, pgid, parent_sid, parent_pgid = self.run_stream_child([])
         self.assertEqual((sid, pgid), (pid, pid))
         self.assertNotEqual(sid, parent_sid)
         self.assertNotEqual(pgid, parent_pgid)
 
+    @unittest.skipIf(os.name != 'posix',
+                 'POSIX session and process-group semantics (setsid/getsid) are unavailable on Windows')
     def test_m1_no_group_preserves_foreground_group_and_streams(self):
         _, sid, pgid, parent_sid, parent_pgid = self.run_stream_child(["--no-group"])
         self.assertEqual((sid, pgid), (parent_sid, parent_pgid))

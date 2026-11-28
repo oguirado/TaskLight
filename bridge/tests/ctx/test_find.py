@@ -116,6 +116,7 @@ class FindTests(TmpCase):
         self.assertEqual(len(d["hits"]), 1)
 
     @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root reads everything")
+    @unittest.skipIf(os.name != 'posix', 'Windows cannot revoke read access with chmod, so no unreadable file can be produced')
     def test_unreadable_file_skipped(self):
         p = self.w("secret.txt", "alpha\n")
         self.w("a.txt", "alpha\n")

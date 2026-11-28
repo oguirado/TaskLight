@@ -4,7 +4,9 @@ from io import StringIO
 from unittest.mock import patch
 
 from bridge.models import cli, store
-from bridge.tests.xplat_support import windows_filesystem
+import unittest
+
+from bridge.tests.xplat_support import loosen_windows_acl, windows_filesystem
 from . import support as S
 
 
@@ -16,6 +18,16 @@ class Cli(S.Base):
     def test_windows_cli_reports_store_refusal_when_supported(self):
         store.save_endpoints(self.home, [])
         (self.home / "models" / "endpoints.json").chmod(0o644)
+        if os.name == "nt":
+            # Real ACL path: loosen the DACL natively instead of relying on
+            # the simulated permission oracle (chmod is a no-op on Windows).
+            loosen_windows_acl(self.home / "models" / "endpoints.json")
+            stdout, stderr = StringIO(), StringIO()
+            with patch.object(cli, "_home", return_value=self.home):
+                self.assertEqual(cli.main(["list"], stdout=stdout, stderr=stderr), 2)
+            self.assertEqual(stdout.getvalue(), "")
+            self.assertEqual(stderr.getvalue(), cli._REFUSED_MSG % store.store_dir(self.home))
+            return
         stdout, stderr = StringIO(), StringIO()
         with windows_filesystem(), patch.object(cli, "_home", return_value=self.home), \
                 patch.object(store._windows_acl, "available", return_value=True):
@@ -39,6 +51,7 @@ class Cli(S.Base):
         return d["endpoints"] if isinstance(d, dict) else d
 
     # ---- add
+    @unittest.skipIf(os.name == 'nt', 'POSIX file modes are not enforced on Windows')
     def test_add_local_writes_store_0600_0700(self):
         f = self.fake()
         p = self.add(f, "fake", "--label", "My Fake", "--rung", "2")
@@ -112,6 +125,7 @@ class Cli(S.Base):
         self.assertEqual(self.run_cli("remove", "--id", "fake").returncode, 2)
 
     # ---- set-key
+    @unittest.skipIf(os.name == 'nt', 'POSIX file modes are not enforced on Windows')
     def test_set_key_stdin_works_and_is_0600(self):
         f = self.fake()
         self.add(f)
@@ -167,6 +181,10 @@ class Cli(S.Base):
     def test_cli_refuses_loose_store_rc2_naming_file_not_contents(self):
         S.write_store(self.home, [S.ep(None, id="a1", base_url="http://127.0.0.1:9/v1", label="SECRETLABEL")],
                       {"a1": S.KEY_CANARY}, file_mode=0o644)
+        if os.name == "nt":
+            # chmod cannot loosen Windows ACLs; replace the DACL natively so
+            # the owner-only verification refuses the same file.
+            loosen_windows_acl(self.home / "models" / "endpoints.json")
         for argv in (["list"], ["probe", "--id", "a1"], ["set-key", "--id", "a1", "--clear"], ["remove", "--id", "a1"]):
             p = self.run_cli(*argv)
             self.assertEqual(p.returncode, 2, (argv, p.stderr))
@@ -175,6 +193,7 @@ class Cli(S.Base):
             self.assertNotIn(b"SECRETLABEL", p.stderr + p.stdout)
             self.assertNotIn(S.KEY_CANARY.encode(), p.stderr + p.stdout)
 
+    @unittest.skipIf(os.name == 'nt', 'POSIX file modes are not enforced on Windows')
     def test_cli_refuses_loose_directory_and_symlink(self):
         S.write_store(self.home, [S.ep(None, id="a1", base_url="http://127.0.0.1:9/v1")])
         os.chmod(self.home / "models", 0o755)

@@ -60,6 +60,7 @@ class GitSafetyTests(TmpCase):
         git(repo, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "c1")
         return repo
 
+    @unittest.skipIf(os.name != 'posix', 'ctx state pins git directories with POSIX dir-fd primitives, unavailable on Windows')
     def test_dot_git_symlink_to_outside_rejected(self):
         ext = self.mkrepo(self.outside)
         d = os.path.join(self.root, "proj")
@@ -79,6 +80,7 @@ class GitSafetyTests(TmpCase):
         state(repo, self.roots)
         self.assertFalse(os.path.exists(marker))
 
+    @unittest.skipIf(os.name != 'posix', 'ctx state pins git directories with POSIX dir-fd primitives, unavailable on Windows')
     def test_state_does_not_rewrite_index(self):
         repo = self.mkrepo()
         t = os.path.join(repo, "tracked.txt")
