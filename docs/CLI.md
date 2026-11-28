@@ -126,3 +126,44 @@ tasklight unit_repair --json '{"room":"demo","agent":"coordinator","op_id":"revi
 
 Lifecycle writes belong to the harness. See [HARNESS_HOOKS.md](HARNESS_HOOKS.md)
 for lifecycle usage and [RESULTS.md](RESULTS.md) for artifact and decision inputs.
+
+## Packaged single-file binary
+
+`tools/build_binary.sh` packages TaskLight as one self-contained executable,
+`dist/tasklight`, with PyInstaller (spec: `tools/tasklight.spec`, routing
+entry point: `tools/tasklight_entry.py`). The binary starts without a
+checkout, without `node_modules` and without setting `PYTHONPATH`: the
+Python package is bundled, and `templates`, `schemas`, the extension
+manifests and `README.md` ride along as bundle data, so verbs that read
+checkout files keep working (the frozen root resolves inside the bundle).
+
+```sh
+tools/build_binary.sh   # writes dist/tasklight for this host's platform
+./dist/tasklight doctor --json
+./dist/tasklight open --json
+./dist/tasklight mcp-config --client antigravity-cli --json
+./dist/tasklight mcp-serve          # stdio MCP server (same protocol as the module)
+```
+
+The binary routes every CLI surface of the checkout: the room verbs above,
+the desktop setup verbs (`extension-id`, `build-extension`, `mcp-config`,
+`doctor`, `wall`), the stdio MCP server under `mcp-serve`, and the browser
+native messaging host under `host` (`python3 -m bridge.wall host`
+semantics). `mcp-config` registrations produced by the binary point at the
+binary itself with the `mcp-serve` subcommand.
+
+Notes on the binary build:
+
+- `doctor` runs as a diagnostic report: it prints the same checks JSON, and
+  when the packaged binary runs it always exits 0 (`ok` in the JSON still
+  reflects failing checks). The source-tree doctor keeps the fail exit
+  status used by install verification.
+- Checks that inspect the checkout (`node_modules`) or the dev toolchain
+  (`build-extension`, `wall`) still report honestly; building the extension
+  and serving the dev wall require a checkout with `npm ci`.
+- The native host manifest can point at the binary instead of the generated
+  launcher that runs `python3 -m bridge.wall`: set the manifest `path` to
+  the binary and `args` to `["host", "--config", "<wall.config.json>"]`.
+- Windows and macOS binaries are not built by this script; produce them with
+  PyInstaller on those platforms using the same spec (CI artifacts, gated on
+  the platform runners going green).

@@ -59,6 +59,21 @@ def _mcp_path_str():
     return str(_repo_root() / "bridge" / "room" / "mcp.py")
 
 
+_FROZEN = bool(getattr(sys, "frozen", False))
+
+
+def _mcp_server_args():
+    """Arguments that start the stdio MCP server under `sys.executable`.
+
+    The packaged binary routes the `mcp-serve` subcommand internally, so the
+    registered command is the binary itself. A checkout starts the module
+    script from the source tree.
+    """
+    if _FROZEN:
+        return ["mcp-serve"]
+    return [_mcp_path_str()]
+
+
 def _emit(payload, code):
     sys.stdout.write(json.dumps(payload) + "\n")
     sys.stdout.flush()
@@ -149,7 +164,7 @@ def _dev_id():
 def _expected_entry(client):
     entry = {
         "command": sys.executable,
-        "args": [_mcp_path_str()],
+        "args": _mcp_server_args(),
         "env": {"CW_HOME": str(_cw_home())},
     }
     if client == "vscode":
@@ -186,7 +201,7 @@ def _restart_hint(client):
 
 def _codex_snippet():
     cmd = sys.executable
-    args = [_mcp_path_str()]
+    args = _mcp_server_args()
     cw = str(_cw_home())
     lines = [
         "[mcp_servers.tasklight]",
@@ -553,7 +568,7 @@ def _setup_command(script, *args):
 def _do_mcp_agy(apply_, force):
     client = "antigravity-cli"
     argv = ["agy", "mcp", "add", "--env", "CW_HOME=" + str(_cw_home()),
-            "tasklight", sys.executable, _mcp_path_str()]
+            "tasklight", sys.executable, *_mcp_server_args()]
     if not apply_:
         command = _command_preview(argv)
         return _emit({"ok": True, "client": client, "command_argv": argv, "command": command}, 0)
@@ -1179,6 +1194,11 @@ def _do_doctor(rest):
         checks.append({"id": "templates", "status": "fail", "detail": tpl_detail,
                        "fix": "git restore -- templates/planning/autonomous-software.json"})
     failed = any(c["status"] == "fail" for c in checks)
+    # The packaged binary is a diagnostic report about an environment outside
+    # any checkout: check results live in the JSON, and the process exits 0
+    # whenever the report was produced.
+    if _FROZEN:
+        return _emit({"ok": not failed, "checks": checks}, 0)
     return _emit({"ok": not failed, "checks": checks}, 1 if failed else 0)
 
 

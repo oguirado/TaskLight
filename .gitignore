@@ -19,3 +19,4 @@ coverage/
 __pycache__/
 *.pyc
 tests/property/artifacts/
+.venv-build/

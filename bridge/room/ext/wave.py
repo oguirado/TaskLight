@@ -55,8 +55,12 @@ def _lane_command(lane, room, parent, parent_run):
     except (OSError, ValueError):
         raise ValueError("invalid argv or result_file") from None
 
-    command = [sys.executable, "-m", "bridge.room", "run",
-               "--room", room, "--agent", agent, "--parent", parent]
+    if getattr(sys, "frozen", False):
+        command = [sys.executable, "run",
+                   "--room", room, "--agent", agent, "--parent", parent]
+    else:
+        command = [sys.executable, "-m", "bridge.room", "run",
+                   "--room", room, "--agent", agent, "--parent", parent]
     for flag, value in (("--run-id", run_id), ("--parent-run", parent_run)):
         if value.startswith("-"):
             command.append(f"{flag}={value}")
