@@ -13,7 +13,8 @@ from bridge.ctx.census import census
 from bridge.ctx.check import check
 from bridge.ctx.tail import tail
 from bridge.ctx.state import state
-from .helpers import ReadSpy, TmpCase, assert_envelope, canon, clk_tck, make_proc
+from .helpers import (HAVE_GIT, ReadSpy, TmpCase, assert_envelope, canon, clk_tck,
+                      git, make_proc)
 
 
 from bridge.tests.xplat_support import windows_filesystem
@@ -94,6 +95,23 @@ class WindowsConfinement(TmpCase):
         self.assertIn("confinement", result["data"]["error"])
         self.assertTrue(check(canon(result))["data"]["valid"])
 
+    @unittest.skipUnless(HAVE_GIT, "git binary not found on PATH")
+    def test_windows_git_state_reads_confined_repo(self):
+        repo = os.path.join(self.root, "repo")
+        os.mkdir(repo)
+        git(repo, "init", "-q", "-b", "main")
+        self.w("repo/a", "1\n")
+        git(repo, "add", ".")
+        git(repo, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "m")
+        with windows_filesystem(), patch.object(sys, "platform", "win32"):
+            result = state(repo, self.roots)
+        assert_envelope(self, result, "state", 0)
+        facts = result["data"]["facts"]
+        self.assertEqual(facts["kind"], "git")
+        self.assertEqual(facts["branch"], "main")
+        self.assertEqual(facts["head"], git(repo, "rev-parse", "HEAD"))
+        self.assertEqual(facts["dirty"], 0)
+
     def test_windows_pid_state_rejects_invalid_pid(self):
         with windows_filesystem(), patch.object(sys, "platform", "win32"):
             result = state("pid:abc", self.roots)
@@ -117,14 +135,29 @@ class WindowsConfinement(TmpCase):
         })
 
     def test_windows_git_state_rejects_unconfined_targets(self):
+        if os.name == "nt":
+            # A genuine NTFS junction is the only way to fabricate the
+            # unconfined target on Windows; the POSIX simulation below
+            # cannot stand in for it there.
+            outside = os.path.join(self.base, "JUNCTION_TARGET")
+            os.makedirs(outside)
+            junction = os.path.join(self.root, "junction")
+            import _winapi
+            _winapi.CreateJunction(outside, junction)
+            with patch.object(sys, "platform", "win32"):
+                self._assert_state_rejects(("", outside, junction))
+            return
         junction = os.path.join(self.root, "junction")
         os.mkdir(junction)
         with windows_filesystem(junction), patch.object(sys, "platform", "win32"):
-            for target in ("", self.outside, junction):
-                with self.subTest(target=target):
-                    result = state(target, self.roots)
-                    assert_envelope(self, result, "state", 2)
-                    self.assertEqual(result["data"], {"facts": {}})
+            self._assert_state_rejects(("", self.outside, junction))
+
+    def _assert_state_rejects(self, targets):
+        for target in targets:
+            with self.subTest(target=target):
+                result = state(target, self.roots)
+                assert_envelope(self, result, "state", 2)
+                self.assertEqual(result["data"], {"facts": {}})
 
 
 class RootsTests(TmpCase):

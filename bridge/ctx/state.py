@@ -2,11 +2,22 @@ import errno
 import hashlib
 import os
 import stat
+# Subprocess allowlist exception (ctx purity rule, enforced by the static
+# scanner and test_subprocess_only_in_state): `subprocess` is banned in every
+# bridge/ctx module except this one, and inside this module it may only be
+# used by the pinned `git` spawn helpers (`_run_git`) that implement the
+# state verb's git facts. No other subprocess API may appear here.
 import subprocess
 import sys
+from contextlib import ExitStack
 
 from .envelope import respond
 from .limits import GIT_TIMEOUT_S
+
+# Refusal text for a confined target whose git subprocess confinement cannot
+# be established (in practice: no .git entry of a supported kind).
+_WIN_REFUSED = ("git state refused: no confined .git entry; "
+                "subprocess confinement not established")
 
 
 class _GitRace(Exception):
@@ -219,7 +230,7 @@ def _worktree_differs(repo_fd: int, rel_path: str, index_entry, fmt: str) -> boo
                 pass
 
 
-def _compute_dirty(run, repo_fd: int, fmt: str) -> int:
+def _compute_dirty(run, differs, fmt: str) -> int:
     index: dict = {}
     conflicts: set = set()
     out = run(["ls-files", "--stage", "-z"])
@@ -255,7 +266,7 @@ def _compute_dirty(run, repo_fd: int, fmt: str) -> int:
         if im is None or hm is None or im[1] != hm:
             changed.add(path)
             continue
-        if _worktree_differs(repo_fd, path, im, fmt):
+        if differs(path, im):
             changed.add(path)
     return len(changed)
 
@@ -373,7 +384,8 @@ def _git_facts(target: str, roots):
                     or "sha1"
             except _GitFail:
                 fmt = "sha1"
-            dirty = _compute_dirty(_run_git, repo_fd, fmt)
+            dirty = _compute_dirty(_run_git, lambda rel, entry: _worktree_differs(
+                repo_fd, rel, entry, fmt), fmt)
         except _GitRace:
             return respond("state", 2, {"facts": {}})
         except (FileNotFoundError, subprocess.TimeoutExpired, _GitFail):
@@ -393,6 +405,251 @@ def _git_facts(target: str, roots):
             os.close(repo_fd)
         except OSError:
             pass
+
+
+def _win_ident(path: str):
+    info = os.lstat(path)
+    return (info.st_dev, info.st_ino)
+
+
+def _win_read(dir_obj, parts: list):
+    """Read the file at parts beneath a confined directory object.
+
+    Returns None when absent; re-raises ELOOP (reparse/symlink refusal) so the
+    caller can map it to a confinement race.
+    """
+    with ExitStack() as stack:
+        cur = dir_obj
+        try:
+            for part in parts[:-1]:
+                cur = stack.enter_context(cur.subdir(part))
+            fd = cur.open_file(parts[-1])
+        except OSError as exc:
+            if exc.errno == errno.ELOOP:
+                raise
+            return None
+        try:
+            with os.fdopen(fd, "rb") as fh:
+                return fh.read()
+        except OSError as exc:
+            if exc.errno == errno.ELOOP:
+                raise
+            return None
+        except BaseException:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+            raise
+
+
+def _win_check_alternates(roots, dir_obj, dir_abs: str):
+    """None ok; raises _GitRace when an alternate points outside roots."""
+    try:
+        raw = _win_read(dir_obj, ["objects", "info", "alternates"])
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise _GitRace
+        return
+    if raw is None:
+        return
+    base = os.path.join(dir_abs, "objects")
+    for line in raw.decode("utf-8", "replace").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if _resolve_inside(roots, base, line) is None:
+            raise _GitRace
+
+
+def _win_check_alternates_at(roots, dir_abs: str):
+    from .paths import confined_directory
+    try:
+        with confined_directory(dir_abs, roots) as directory:
+            _win_check_alternates(roots, directory, dir_abs)
+    except _GitRace:
+        raise
+    except OSError:
+        return
+
+
+def _win_check_commondir(roots, gitdir_dir, gitdir_abs: str):
+    """Validate the `commondir` redirect, if present. Raises _GitRace."""
+    raw = None
+    try:
+        raw = _win_read(gitdir_dir, ["commondir"])
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise _GitRace
+    if raw is not None:
+        value = _first_line(raw)
+        if value:
+            common = _resolve_inside(roots, gitdir_abs, value)
+            if common is None:
+                raise _GitRace
+            _win_check_alternates_at(roots, common)
+    _win_check_alternates(roots, gitdir_dir, gitdir_abs)
+
+
+def _win_worktree_differs(repo_dir, rel_path: str, index_entry, fmt: str) -> bool:
+    mode, expected = index_entry
+    parts = [p for p in rel_path.split("/") if p not in ("", ".")]
+    if not parts or any(p == ".." for p in parts):
+        return True
+    with ExitStack() as stack:
+        cur = repo_dir
+        try:
+            for part in parts[:-1]:
+                cur = stack.enter_context(cur.subdir(part))
+        except OSError:
+            return True
+        if mode == "120000":
+            try:
+                target = os.readlink(cur.entry(parts[-1]))
+            except OSError:
+                return True
+            return _blob_hash(target.encode("utf-8", "surrogateescape"),
+                              fmt) != expected
+        if mode == "160000":
+            try:
+                st = cur.stat(parts[-1])
+            except OSError:
+                return True
+            return not stat.S_ISDIR(st.st_mode)
+        try:
+            fd = cur.open_file(parts[-1])
+        except OSError:
+            return True
+        h = hashlib.new("sha256" if fmt == "sha256" else "sha1")
+        try:
+            st = os.fstat(fd)
+            h.update(b"blob %d\0" % st.st_size)
+            with os.fdopen(fd, "rb") as fh:
+                while True:
+                    chunk = fh.read(65536)
+                    if not chunk:
+                        break
+                    h.update(chunk)
+        except OSError:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+            return True
+        return h.hexdigest() != expected
+
+
+def _win_git_facts(target: str, roots):
+    """Git facts on Windows: ancestor directories stay pinned through open
+    handles, and every entry is re-verified by lstat identity around the
+    (single allowed) git subprocess spawn."""
+    from .paths import confined_directory, is_link
+    resolved = roots.resolve(target)
+    if resolved is None:
+        return respond("state", 2, {"facts": {}})
+    stack = ExitStack()
+    try:
+        try:
+            repo_dir = stack.enter_context(confined_directory(resolved, roots))
+        except OSError as exc:
+            if exc.errno == errno.ELOOP:
+                return respond("state", 2, {"facts": {}})
+            return respond("state", 7, {"facts": {}})
+        try:
+            repo_ident = _win_ident(resolved)
+            try:
+                dot = repo_dir.stat(".git")
+            except FileNotFoundError:
+                return respond("state", 7, {"facts": {}, "error": _WIN_REFUSED})
+            if is_link(dot):
+                return respond("state", 2, {"facts": {}})
+            if stat.S_ISDIR(dot.st_mode):
+                gitdir_abs = os.path.join(resolved, ".git")
+                try:
+                    gitdir_dir = stack.enter_context(repo_dir.subdir(".git"))
+                except OSError as exc:
+                    if exc.errno == errno.ELOOP:
+                        return respond("state", 2, {"facts": {}})
+                    return respond("state", 7, {"facts": {}})
+                _win_check_commondir(roots, gitdir_dir, gitdir_abs)
+            elif stat.S_ISREG(dot.st_mode):
+                try:
+                    raw = _win_read(repo_dir, [".git"])
+                except OSError as exc:
+                    if exc.errno == errno.ELOOP:
+                        return respond("state", 2, {"facts": {}})
+                    return respond("state", 7, {"facts": {}})
+                if raw is None:
+                    return respond("state", 7, {"facts": {}})
+                value = _parse_gitdir(raw)
+                if value is None:
+                    return respond("state", 2, {"facts": {}})
+                gitdir_abs = _resolve_inside(roots, resolved, value)
+                if gitdir_abs is None:
+                    return respond("state", 2, {"facts": {}})
+                try:
+                    gitdir_dir = stack.enter_context(
+                        confined_directory(gitdir_abs, roots))
+                except OSError as exc:
+                    if exc.errno == errno.ELOOP:
+                        return respond("state", 2, {"facts": {}})
+                    return respond("state", 7, {"facts": {}})
+                _win_check_commondir(roots, gitdir_dir, gitdir_abs)
+            else:
+                return respond("state", 2, {"facts": {}})
+            gitdir_ident = _win_ident(gitdir_abs)
+
+            def _check_pinned() -> None:
+                for path, ident in ((resolved, repo_ident),
+                                    (gitdir_abs, gitdir_ident)):
+                    try:
+                        now = os.lstat(path)
+                        if is_link(now) or (now.st_dev, now.st_ino) != ident:
+                            raise _GitRace
+                    except _GitRace:
+                        raise
+                    except OSError:
+                        raise _GitRace
+
+            def _run_git(args: list) -> str:
+                _check_pinned()
+                argv = ["git", "--no-pager", "--no-optional-locks",
+                        "-c", "core.fsmonitor=", "-c",
+                        "core.hooksPath=" + os.devnull,
+                        "-c", "core.untrackedCache=false",
+                        "-C", resolved, "--git-dir", gitdir_abs, "--work-tree",
+                        resolved] + args
+                proc = subprocess.run(argv, capture_output=True, text=True,
+                                      timeout=GIT_TIMEOUT_S, env=_git_env())
+                _check_pinned()
+                if proc.returncode != 0:
+                    raise _GitFail
+                return proc.stdout
+
+            try:
+                branch = _run_git(["rev-parse", "--abbrev-ref", "HEAD"]).strip()
+                if branch == "HEAD":
+                    branch = ""
+                head = _run_git(["rev-parse", "HEAD"]).strip()
+                fmt = "sha1"
+                try:
+                    fmt = _run_git(["rev-parse", "--show-object-format"]).strip() \
+                        or "sha1"
+                except _GitFail:
+                    fmt = "sha1"
+                dirty = _compute_dirty(_run_git, lambda rel, entry: _win_worktree_differs(
+                    repo_dir, rel, entry, fmt), fmt)
+            except _GitRace:
+                return respond("state", 2, {"facts": {}})
+            except (FileNotFoundError, subprocess.TimeoutExpired, _GitFail):
+                return respond("state", 124, {"facts": {}})
+            return respond("state", 0,
+                           {"facts": {"kind": "git", "branch": branch,
+                                      "head": head, "dirty": dirty}})
+        except _GitRace:
+            return respond("state", 2, {"facts": {}})
+    finally:
+        stack.close()
 
 
 def state(target: str, roots, proc_root: str = "/proc", now_s: int | None = None):
@@ -437,10 +694,7 @@ def state(target: str, roots, proc_root: str = "/proc", now_s: int | None = None
                            {"facts": {"kind": "pid", "alive": True,
                                       "rss_kib": rss, "runtime_s": runtime}})
         if os.name == "nt":
-            if roots.resolve(target) is None:
-                return respond("state", 2, {"facts": {}})
-            return respond("state", 7, {"facts": {},
-                                        "error": "Git subprocess confinement is unavailable on Windows"})
+            return _win_git_facts(target, roots)
         return _git_facts(target, roots)
     except Exception:
         return respond("state", 2, {"facts": {}})

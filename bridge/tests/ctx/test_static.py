@@ -41,7 +41,8 @@ class StaticPurityTests(unittest.TestCase):
     def test_control_clean_module_passes(self):
         with tempfile.TemporaryDirectory() as td:
             with open(os.path.join(td, "good_mod.py"), "w") as f:
-                f.write(open(os.path.join(FIX, "good_mod.py")).read())
+                with open(os.path.join(FIX, "good_mod.py")) as src:
+                    f.write(src.read())
             self.assertEqual(scan(td)[0], 0)
 
     def test_control_each_banned_pattern(self):
@@ -69,14 +70,29 @@ class StaticPurityTests(unittest.TestCase):
         for dp, _, fn in os.walk(CTX):
             for f in fn:
                 if f.endswith(".py"):
-                    src = open(os.path.join(dp, f), encoding="utf-8").read()
+                    with open(os.path.join(dp, f), encoding="utf-8") as fh:
+                        src = fh.read()
                     for b in banned:
                         self.assertNotRegex(src, r"(?m)^\s*(import|from)\s+%s\b" % b, (f, b))
 
     def test_subprocess_only_in_state(self):
+        # Named exception (ctx purity rule): the `subprocess` allowlist is
+        # scoped to bridge/ctx/state.py alone, and inside it to the pinned
+        # `git` spawn helpers (`_run_git`) that implement the state verb's
+        # git facts. The scanner (scan_imports.py) enforces the same rule
+        # syntactically; the assertions below keep the exception from being
+        # broadened to another file or to a different subprocess API.
         for f in sorted(os.listdir(CTX)):
             if f.endswith(".py") and f != "state.py":
-                self.assertNotIn("subprocess", open(os.path.join(CTX, f)).read(), f)
+                with open(os.path.join(CTX, f), encoding="utf-8") as fh:
+                    self.assertNotIn("subprocess", fh.read(), f)
+        with open(os.path.join(CTX, "state.py"), encoding="utf-8") as fh:
+            src = fh.read()
+        self.assertIn("import subprocess", src, "state.py")
+        for other_api in ("Popen", "check_call", "check_output", "getoutput",
+                          "getstatusoutput", "run ", "DEVNULL", "PIPE"):
+            self.assertNotIn("subprocess." + other_api, src, other_api)
+        self.assertIn("subprocess.run(", src, "state.py")
 
 
 if __name__ == "__main__":

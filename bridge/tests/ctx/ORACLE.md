@@ -74,3 +74,23 @@ In `test_confinement.py`, a simulated alternate Windows name resolves to the can
 child, including a missing suffix. Reparse points at the root and below it are refused. The
 directory handle requests `FILE_READ_ATTRIBUTES` and shares read and write access while omitting
 delete sharing.
+
+#### Round 3 (Windows Git state)
+
+`state` on Windows no longer refuses every confined target: it resolves the
+target through `roots.resolve` first (`rc 2` when unconfined or behind a
+reparse point), keeps every ancestor pinned through an open handle
+(`windows_directory`), verifies the repo and gitdir entries by `lstat`
+identity around the pinned `git` spawn, and returns the same git facts as
+POSIX. `test_confinement.py::test_windows_git_state_reads_confined_repo`
+drives this path on POSIX through `windows_filesystem()` (was red while the
+unconditional Windows refusal was in place). The Windows branch of
+`test_windows_git_state_rejects_unconfined_targets` now fabricates a genuine
+NTFS junction, because a plain directory cannot stand in for the unconfined
+target on a real Windows host. `test_dot_git_symlink_to_outside_rejected`
+uses a junction on Windows for the same reason. The POSIX-only skip
+decorators on the Git-facts and index-immutability cases are removed: the
+cases now run on Windows too. The subprocess purity exception stays scoped to
+`state.py` and its pinned `git` spawn helper; `test_subprocess_only_in_state`
+also pins the allowed subprocess API to `subprocess.run` there, and the
+unclosed-file warnings in the static and golden tests are fixed.

@@ -60,12 +60,18 @@ class GitSafetyTests(TmpCase):
         git(repo, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "c1")
         return repo
 
-    @unittest.skipIf(os.name != 'posix', 'ctx state pins git directories with POSIX dir-fd primitives, unavailable on Windows')
     def test_dot_git_symlink_to_outside_rejected(self):
         ext = self.mkrepo(self.outside)
         d = os.path.join(self.root, "proj")
         os.mkdir(d)
-        os.symlink(os.path.join(ext, ".git"), os.path.join(d, ".git"))
+        if os.name == "nt":
+            # A directory symlink needs privileges on Windows; a junction is
+            # the same reparse-point escape for the confinement checks.
+            import _winapi
+            _winapi.CreateJunction(os.path.join(ext, ".git"),
+                                   os.path.join(d, ".git"))
+        else:
+            os.symlink(os.path.join(ext, ".git"), os.path.join(d, ".git"))
         r = state(d, self.roots)
         assert_envelope(self, r, "state", 2)
         self.assertEqual(D(r), {"facts": {}})
@@ -80,16 +86,17 @@ class GitSafetyTests(TmpCase):
         state(repo, self.roots)
         self.assertFalse(os.path.exists(marker))
 
-    @unittest.skipIf(os.name != 'posix', 'ctx state pins git directories with POSIX dir-fd primitives, unavailable on Windows')
     def test_state_does_not_rewrite_index(self):
         repo = self.mkrepo()
         t = os.path.join(repo, "tracked.txt")
         os.utime(t, (1_000_000_000, 1_000_000_000))      # stale stat data, same content
         idx = os.path.join(repo, ".git", "index")
-        before = open(idx, "rb").read()
+        with open(idx, "rb") as fh:
+            before = fh.read()
         r = state(repo, self.roots)
         self.assertEqual(r["rc"], 0)
-        self.assertEqual(open(idx, "rb").read(), before)
+        with open(idx, "rb") as fh:
+            self.assertEqual(fh.read(), before)
 
 
 class Seq:

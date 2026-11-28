@@ -95,7 +95,9 @@ class GoldenTests(unittest.TestCase):
     @unittest.skipUnless(files, "fixtures/ctx/v1/*.out.jsonl not present")
     def test_canonical_reproduces_vectors(self):
         for fp in self.files:
-            for ln in open(fp, encoding="utf-8").read().splitlines():
+            with open(fp, encoding="utf-8") as fh:
+                lines = fh.read().splitlines()
+            for ln in lines:
                 obj = json.loads(ln)
                 self.assertEqual(canonical(obj), ln, fp)
                 self.assertEqual(obj["sha256"], sha(canonical(obj["data"]).encode("utf-8")), fp)

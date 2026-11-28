@@ -2,7 +2,9 @@
 
 usage: scan_imports.py DIR   -- scans every *.py under DIR (recursive, sorted)
 Rules (SPEC_U29 B4): imports must be stdlib and not in BANNED; `subprocess` only in
-state.py; no dynamic import; no write-mode open(); no file-mutating calls.
+state.py, where the sole sanctioned use is the pinned `git` spawn helper (`_run_git`)
+implementing the state verb's git facts; no dynamic import; no write-mode open();
+no file-mutating calls.
 """
 import ast
 import os
