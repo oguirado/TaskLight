@@ -294,7 +294,12 @@ def _load_windows(home):
             permissions.verify_directory(root.path)
             endpoints = _read_windows(root, ENDPOINTS_FILE, permissions)
             keys = _read_windows(root, KEYS_FILE, permissions)
-    except FileNotFoundError:
+    except (FileNotFoundError, NotADirectoryError):
+        # Absent store: nothing to read, no policy verdict. A missing store
+        # directory is "not created yet"; a non-directory ancestor (CW_HOME
+        # itself is a file) means the store cannot exist there at all. The
+        # POSIX load path reports both as absent, so the write path raises
+        # the honest I/O error instead of a policy refusal.
         return [], {}, False
     except OSError:
         raise _Refused() from None

@@ -64,3 +64,36 @@ checks cleanup, and exercises reads and writes through a canonical home. A simul
 home is refused. An invalid supported store gives a bare load refusal and a store-specific write
 error without changing the endpoint file. `test_cli.py` checks the store refusal diagnostic from
 the Windows `list` command.
+
+#### Windows residue round (CI triage, run "checks (windows-latest)" for the confined-git-state commit)
+
+Full job log enumeration: the models suite fails with 4 failures + 6 errors; the remaining
+job failures (room suites: u141 mailbox platform refusal x22, u94 export staging/fd/junction,
+c7b artifact escape-detail, c4m mailbox verification, cl/cld2/debt2b/u110/u137 POSIX-only
+fixture APIs) belong to their own units and are untouched here.
+
+- `ctypes.wintypes.c_void_p` never existed in CPython (it lives in the `ctypes` root
+  namespace): every native DACL loosening in the models tests crashed at fixture setup.
+  `loosen_windows_acl` now binds `SetNamedSecurityInfoW` with `ctypes.c_void_p`, matching
+  the product's `_windows_acl.py`. This is the single root cause of the 6 ERRORs.
+- `write_store` honors a loose `file_mode` per platform: on Windows chmod cannot loosen an
+  ACL, so the fixture replaces the written files' DACL with a protected Everyone-allowed
+  one natively — the same policy defect by Windows semantics. A refused store therefore
+  exposes no endpoints at host and relay level on a real runner, including under the
+  runner's administrator account (the Everyone SID never equals the owner SID).
+- `Refusal.test_not_a_regular_file` uses a directory occupying the file's name on Windows
+  (`os.mkfifo` is POSIX-only and named pipes live outside the filesystem namespace); the
+  regular-file check must refuse it exactly like a FIFO.
+- `Refusal.test_writes_refuse_on_loose_directory` loosens the store directory's DACL
+  natively on Windows before the key write.
+- Product: `_load_windows` reports a non-directory ancestor of the store as an absent
+  store (POSIX parity), so `add` under a CW_HOME that is a file ends in the honest I/O
+  error rc 1 instead of a policy refusal rc 2. Policy refusals (loose ACL, foreign owner,
+  symlink/reparse, non-regular entry, invalid content) are unchanged and still rc 2.
+  Pinned by `test_windows_cli_io_error_rc1_when_home_is_a_file` (fails rc 2 != 1 against
+  the unfixed store, measured).
+- Windows-only expectations for the next run: the 10 models failures resolve through the
+  real DACL path (`loosen_windows_acl` runs only on `nt`; the POSIX branches and their
+  assertions are byte-identical). Not verifiable on POSIX: `SetNamedSecurityInfoW` DACL
+  replacement under the runner account, the directory-in-place-of-file refusal, and the
+  rc 1 I/O-error mapping — these are the arbitration surface.

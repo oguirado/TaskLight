@@ -152,10 +152,15 @@ def write_store(home, endpoints, keys=None, dir_mode=0o700, file_mode=0o600):
     On Windows the POSIX mode arguments are meaningless; the store is created
     through the product's owner-only ACL helper so the fixture produces a
     store the Windows load path accepts (inherited profile ACLs are refused
-    by design and must not become a fixture shortcut)."""
+    by design and must not become a fixture shortcut). A loose file_mode
+    (group/other bits set) is honored per platform: on POSIX the bits land in
+    the mode word; on Windows chmod cannot loosen an ACL, so the written file
+    gets a protected Everyone-allowed DACL natively — the same policy defect
+    by Windows semantics, and the owner-only verification must refuse it."""
     d = pathlib.Path(home) / "models"
     if os.name == "nt":
         from bridge.models import _windows_acl
+        from bridge.tests.xplat_support import loosen_windows_acl
         permissions = _windows_acl.PrivatePermissions()
         d.parent.mkdir(parents=True, exist_ok=True)
         if not d.is_dir():
@@ -174,6 +179,8 @@ def write_store(home, endpoints, keys=None, dir_mode=0o700, file_mode=0o600):
                 os.write(fd, payload)
             finally:
                 os.close(fd)
+            if file_mode & 0o077:
+                loosen_windows_acl(str(target))
         return d
     d.mkdir(parents=True, exist_ok=True)
     os.chmod(d, dir_mode)

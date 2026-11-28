@@ -328,12 +328,24 @@ class Refusal(S.Base):
         S.write_store(self.home, [OK])
         f = self.home / "models" / "endpoints.json"
         f.unlink()
-        os.mkfifo(f, 0o600)
+        if os.name == "nt":
+            # os.mkfifo is POSIX-only and Windows named pipes live in the
+            # \\.\pipe\ namespace, not the filesystem; a directory occupying
+            # the file's name is the native non-regular entry and must be
+            # refused by the store's regular-file check exactly like a FIFO.
+            f.mkdir()
+        else:
+            os.mkfifo(f, 0o600)
         self.refused()
 
     def test_writes_refuse_on_loose_directory(self):
         S.write_store(self.home, [OK])
         os.chmod(self.home / "models", 0o755)
+        if os.name == "nt":
+            # chmod is a no-op for Windows ACLs; loosen the directory DACL
+            # natively so the owner-only verification refuses the same
+            # directory before any key write can happen.
+            loosen_windows_acl(self.home / "models")
         with self.assertRaises((ValueError, OSError)):
             store.set_key(self.home, "a1", "kk")
         self.assertFalse((self.home / "models" / "keys.json").exists())

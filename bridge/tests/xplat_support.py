@@ -49,9 +49,11 @@ def loosen_windows_acl(path):
     from_string = bind(security, "ConvertStringSecurityDescriptorToSecurityDescriptorW",
                        wintypes.BOOL, wintypes.LPCWSTR, wintypes.DWORD,
                        ctypes.POINTER(wintypes.LPVOID), ctypes.POINTER(wintypes.DWORD))
+    # ctypes.wintypes re-exports Windows-specific types only; c_void_p lives
+    # in the ctypes root namespace (same as the product's _windows_acl.py).
     set_info = bind(security, "SetNamedSecurityInfoW", wintypes.DWORD, wintypes.LPCWSTR,
                     wintypes.DWORD, wintypes.LPVOID, wintypes.LPVOID,
-                    ctypes.POINTER(wintypes.c_void_p), wintypes.LPVOID)
+                    ctypes.POINTER(ctypes.c_void_p), wintypes.LPVOID)
     local_free = bind(kernel, "LocalFree", wintypes.HANDLE, wintypes.HANDLE)
     descriptor = wintypes.LPVOID()
     # Protected DACL granting FILE_ALL_ACCESS to Everyone: the owner is
@@ -61,7 +63,7 @@ def loosen_windows_acl(path):
     try:
         # SE_FILE_OBJECT, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION
         if set_info(str(path), 1, 4 | 0x80000000, None, None,
-                    ctypes.cast(descriptor, ctypes.POINTER(wintypes.c_void_p)),
+                    ctypes.cast(descriptor, ctypes.POINTER(ctypes.c_void_p)),
                     None) != 0:
             raise OSError(ctypes.get_last_error(), "cannot replace the DACL")
     finally:

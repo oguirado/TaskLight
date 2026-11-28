@@ -216,6 +216,23 @@ class Cli(S.Base):
         self.assertEqual(p.returncode, 1, p.stderr)
         self.assertNotIn(b"Traceback", p.stderr)                      # a clean message, not a crash
 
+    def test_windows_cli_io_error_rc1_when_home_is_a_file(self):
+        # Simulated-Windows regression for the real-runner failure of the
+        # test above: the Windows load path raised a policy refusal (rc 2)
+        # for a non-directory CW_HOME, where the POSIX load path reports an
+        # absent store and the write path raises the honest I/O error (rc 1).
+        blocker = self.tmp / "blocker"
+        blocker.write_text("x")
+        stdout, stderr = StringIO(), StringIO()
+        with windows_filesystem(), \
+                patch.object(cli, "_home", return_value=blocker), \
+                patch.object(store._windows_acl, "available", return_value=True):
+            rc = cli.main(["add", "--id", "x", "--kind", "remote",
+                           "--base-url", "https://a.example.invalid/v1", "--model", "m"],
+                          stdout=stdout, stderr=stderr)
+        self.assertEqual(rc, 1, stderr.getvalue())
+        self.assertNotIn("Traceback", stderr.getvalue())
+
     def test_cli_never_touches_real_home(self):
         f = self.fake()
         self.add(f)
