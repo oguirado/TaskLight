@@ -9,20 +9,54 @@ from unittest.mock import patch
 
 
 class PrivatePermissionsOracle:
+    """Injected stand-in for the Windows private-permissions policy.
+
+    On POSIX hosts the simulation models the Windows owner verdict with the
+    POSIX identity (st_uid against os.getuid) and the owner-only mode bits.
+    On a real Windows host os.getuid does not exist and the POSIX mode bits
+    are not ownership truth, so every verdict is delegated to the ACL helper
+    itself: its thread-token user identity and its owner-only DACL checks
+    (SE_DACL_PROTECTED plus ACEs granting access only to the owner) are
+    exactly the semantics this policy models. An owner comparison alone
+    cannot stand in on Windows: a loosened DACL keeps the object's owner
+    unchanged, so the private-DACL half of the verdict is load-bearing."""
+
+    def _native_permissions(self):
+        if os.name != "nt":
+            return None
+        from bridge.models import _windows_acl
+
+        return _windows_acl.PrivatePermissions()
+
     def verify_directory(self, path):
+        native = self._native_permissions()
+        if native is not None:
+            native.verify_directory(path)
+            return
         info = os.stat(path)
         if info.st_uid != os.getuid() or info.st_mode & 0o077:
             raise PermissionError
 
     def verify_file(self, fd):
+        native = self._native_permissions()
+        if native is not None:
+            native.verify_file(fd)
+            return
         info = os.fstat(fd)
         if info.st_uid != os.getuid() or info.st_mode & 0o077:
             raise PermissionError
 
     def create_directory(self, path):
+        native = self._native_permissions()
+        if native is not None:
+            native.create_directory(path)
+            return
         os.mkdir(path, 0o700)
 
     def create_file(self, path):
+        native = self._native_permissions()
+        if native is not None:
+            return native.create_file(path)
         return os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
 
 

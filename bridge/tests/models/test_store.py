@@ -105,6 +105,52 @@ class WindowsStore(S.Base):
         self.assertEqual(str(exc.exception), "store refused (endpoints.json/keys.json mode, owner, type or content)")
         self.assertEqual(path.read_bytes(), before)
 
+    def test_windows_oracle_identity_follows_the_acl_helper(self):
+        """Regression: the injected policy must never call POSIX-only identity
+        APIs. os.getuid does not exist on Windows and an AttributeError there
+        broke both refusal tests (CI error class seen twice): on Windows the
+        oracle must take its verdict from the ACL helper's native identity."""
+        from bridge.tests import xplat_support
+
+        posix_os = xplat_support.os
+
+        class WindowsHostOS:
+            """os as a Windows interpreter provides it: no POSIX identity APIs."""
+
+            def __getattr__(self, name):
+                if name in ("getuid", "geteuid", "getgid", "getgroups"):
+                    raise AttributeError(name)
+                return getattr(posix_os, name)
+
+            name = "nt"
+
+        native_calls = []
+
+        class ScriptedHelper:
+            def verify_directory(self, path):
+                native_calls.append(("directory", path))
+                raise PermissionError
+
+            def verify_file(self, fd):
+                native_calls.append(("file", fd))
+                raise PermissionError
+
+        store.save_endpoints(self.home, [OK])
+        oracle = xplat_support.PrivatePermissionsOracle()
+        with mock.patch.object(xplat_support, "os", WindowsHostOS()), \
+                mock.patch.object(_windows_acl, "PrivatePermissions", ScriptedHelper):
+            with self.assertRaises(PermissionError):
+                oracle.verify_directory(self.home / "models")
+            with self.assertRaises(PermissionError):
+                oracle.verify_file(0)
+        self.assertEqual(native_calls, [("directory", self.home / "models"), ("file", 0)])
+        # On POSIX the simulation keeps the POSIX-identity branch and must
+        # never consult the ACL helper there: the healthy private store
+        # verifies without any delegation.
+        with mock.patch.object(_windows_acl, "PrivatePermissions", ScriptedHelper):
+            oracle.verify_directory(self.home / "models")
+        self.assertEqual(native_calls, [("directory", self.home / "models"), ("file", 0)])
+
     def test_windows_store_refuses_when_private_permissions_cannot_be_verified(self):
         store.save_endpoints(self.home, [OK])
         path = self.home / "models" / "endpoints.json"
