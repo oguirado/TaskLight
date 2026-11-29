@@ -131,6 +131,8 @@ class RunOracle(RoomCase):
         self.assertEqual(code, 17)
         self.terminal(group, "failed", "exit:17")
 
+    @unittest.skipUnless(hasattr(signal, "SIGKILL"),
+                         "the SIGKILL exit-status vocabulary is unavailable on Windows")
     def test_m3_natural_signal_exit(self):
         group = VirtualGroup(status=-signal.SIGKILL)
         code, _, _ = group.run(self)
@@ -205,6 +207,7 @@ class RunOracle(RoomCase):
         path.write_bytes(b'{"verdict":"OK"}'.ljust(65_537))
         self.assert_result_omitted(VirtualGroup(status=7), path)
 
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "requires a POSIX filesystem FIFO")
     def test_m4_rejects_fifo_without_waiting_for_writer(self):
         path = self.scratch / "result-fifo"
         os.mkfifo(path)

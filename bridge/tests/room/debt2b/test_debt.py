@@ -34,9 +34,16 @@ class RoomCase(unittest.TestCase):
 
 class SupervisorErrors(RoomCase):
     def command(self, code):
-        fifo = self.home / "result.fifo"
-        os.mkfifo(fifo)
-        return ["--room", "demo", "--agent", "worker", "--result-file", str(fifo),
+        # The result file must never yield a result. FIFOs are POSIX-only, so
+        # Windows stands in a directory: the result reader refuses the
+        # non-regular entry promptly there, which preserves the intent (the
+        # blocking-open hazard the FIFO models does not exist on Windows).
+        blocker = self.home / "result.blocker"
+        if hasattr(os, "mkfifo"):
+            os.mkfifo(blocker)
+        else:
+            blocker.mkdir()
+        return ["--room", "demo", "--agent", "worker", "--result-file", str(blocker),
                 "--", sys.executable, "-I", "-B", "-c", f"raise SystemExit({code})"]
 
     def assert_terminal(self, state, reason=None):

@@ -107,8 +107,15 @@ class Validation(SendCase):
         linked.symlink_to(fixture)
         alias = self.tmp / "home-alias"
         alias.symlink_to(self.home, target_is_directory=True)
-        fifo = self.tmp / "pipe"
-        os.mkfifo(fifo)
+        # The evidence guard must refuse a non-regular path without hanging.
+        # FIFOs are POSIX-only, so Windows stands in a directory: the verdict
+        # is the same non-regular-entry refusal there, and the blocking-open
+        # hazard the FIFO models does not exist on that platform.
+        nonregular = self.tmp / "pipe"
+        if hasattr(os, "mkfifo"):
+            os.mkfifo(nonregular)
+        else:
+            nonregular.mkdir()
         for path in ("relative.txt", credential, inside, alias / inside.name, linked,
                      fixture.parent, self.tmp / "missing.txt",
                      self.home / "rooms" / "demo" / "events.jsonl"):
@@ -119,7 +126,7 @@ class Validation(SendCase):
         # A broken FIFO guard must fail within a process deadline, never hang discovery.
         before = self.journals()
         cp = self.cli("call", "room_send", "--json", json.dumps(dict(
-            BASE, evidence=[{"path": str(fifo), "sha256": digest}])))
+            BASE, evidence=[{"path": str(nonregular), "sha256": digest}])))
         self.assertEqual(cp.returncode, 3, cp.stdout)
         self.assertEqual(json.loads(cp.stdout)["code"], "bad_evidence")
         self.assertEqual(self.journals(), before)

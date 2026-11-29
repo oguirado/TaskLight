@@ -81,6 +81,18 @@ def call(name, **args):
     return ext.EXT_DISPATCH[name](args)
 
 
+def journal_reader():
+    """The journal-capture primitive whose single call proves one snapshot read.
+
+    POSIX parses the journal through store.read; Windows reads it through the
+    native confined-directory handle, so the snapshot capture is the single
+    journal-read primitive there."""
+    if os.name == "nt":
+        from bridge.room.ext import export
+        return export, "_read_snapshot"
+    return store, "read"
+
+
 def file_export(room, out):
     # M6 supplies no Python symbol/signature. This is an isolated adapter,
     # not an additional public API requirement; see ORACLE.md.

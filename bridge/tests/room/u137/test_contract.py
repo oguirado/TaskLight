@@ -1,5 +1,5 @@
 """U137 documentation and manually activated prompt contracts."""
-import os
+import platform
 from pathlib import Path
 import unittest
 
@@ -160,7 +160,9 @@ class NativeGateAndScope(ArtifactCase):
     def test_a5_public_artifacts_contain_no_operator_or_secret_leaks(self):
         for relative in PUBLIC_ARTIFACTS:
             text = self.text(relative)
-            self.assertNotIn(os.uname().nodename, text, "operator hostname leaked")
+            # platform.node() is the operator hostname on every supported
+            # platform (os.uname().nodename on POSIX, the host name on Windows).
+            self.assertNotIn(platform.node(), text, "operator hostname leaked")
             self.assertNotIn(str(Path.home()), text, "operator home path leaked")
             self.assertNotRegex(text, r"(?:^|[\s\"'])/(?:home|Users|root)/", "local user path leaked")
             self.assertNotRegex(text, r"\bscr-[a-z][a-z0-9-]+\b", "private dispatcher name leaked")

@@ -60,9 +60,16 @@ def _read_artifact(path):
             from bridge.ctx.paths import Roots, open_file_confined
 
             roots = Roots((root,))
-            resolved = roots.resolve(os.path.join(root, path))
+            try:
+                # POSIX parity: links are resolved first, the resolved target
+                # must stay inside the root, and the confined open refuses any
+                # link swapped into the chain afterwards.
+                target = os.path.realpath(os.path.join(root, path), strict=True)
+            except (OSError, ValueError):
+                raise store.RoomError("bad_args", "artifact could not be read") from None
+            resolved = roots.resolve(target)
             if resolved is None:
-                raise store.RoomError("bad_args", "path escapes the project root or contains a link")
+                raise store.RoomError("bad_args", "path escapes the project root")
             with ExitStack() as stack:
                 fd = open_file_confined(resolved, roots)
                 stack.callback(os.close, fd)

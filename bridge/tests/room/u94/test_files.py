@@ -10,7 +10,7 @@ from bridge.plan.fold import fold_plan
 from bridge.plan.markdown import render_memory_md, render_plan_md
 from bridge.room import store
 from bridge.room.ext import export
-from .support import Case, file_export, history_events, memory_event, tree
+from .support import Case, file_export, history_events, journal_reader, memory_event, tree
 
 
 from bridge.tests.xplat_support import windows_filesystem
@@ -45,6 +45,9 @@ class FileExport(Case):
             os.rename(target, elsewhere)
             import _winapi
             _winapi.CreateJunction(str(elsewhere), str(target))
+            # The moved real directory is a new sibling of home, so the
+            # refusal baseline is the layout with the junction in place.
+            before = tree(self.tmp)
             self.assert_file_error("bad_args", "exports/child")
             self.assertEqual(tree(self.tmp), before)
             return
@@ -140,7 +143,8 @@ class FileExport(Case):
 
     def test_m6_files_share_one_captured_prefix(self):
         self.seed()
-        with patch.object(store, "read", wraps=store.read) as reader:
+        target, name = journal_reader()
+        with patch.object(target, name, wraps=getattr(target, name)) as reader:
             file_export("demo", "exports")
         self.assertEqual(reader.call_count, 1)
 
@@ -207,19 +211,32 @@ class FileExport(Case):
         self.seed()
         target = self.old_outputs()
         before = tree(self.tmp)
-        real_open = os.open
+        if os.name == "nt":
+            # Staging entries are created through the native owner-only ACL
+            # helper there, not through os.open; inject the same failure at
+            # the staging-creation boundary the Windows route uses.
+            from bridge.models._windows_acl import PrivatePermissions
+            injection = patch.object(PrivatePermissions, "create_file",
+                                     side_effect=OSError(errno.ENOSPC, "injected staging failure"))
+        else:
+            real_open = os.open
 
-        def fail_write(path, flags, *args, **kwargs):
-            if flags & os.O_CREAT and flags & (os.O_WRONLY | os.O_RDWR):
-                raise OSError(errno.ENOSPC, "injected staging failure")
-            return real_open(path, flags, *args, **kwargs)
+            def fail_write(path, flags, *args, **kwargs):
+                if flags & os.O_CREAT and flags & (os.O_WRONLY | os.O_RDWR):
+                    raise OSError(errno.ENOSPC, "injected staging failure")
+                return real_open(path, flags, *args, **kwargs)
 
-        with patch.object(os, "open", side_effect=fail_write):
+            injection = patch.object(os, "open", side_effect=fail_write)
+        with injection:
             self.assert_file_error("export_failed", str(target))
         after = tree(self.tmp)
         for path in ("home/exports/PLAN.md", "home/exports/MEMORY.md", "home/rooms/demo/events.jsonl"):
             self.assertEqual(after[path], before[path])
 
+    @unittest.skipIf(os.name == 'nt',
+                     'the fd traversal discipline is exercised through POSIX directory '
+                     'descriptors (Amendment B); the Windows path pins kernel handles and '
+                     'proves the no-link-following intent through the real junction refusal')
     def test_m6_walks_directories_without_following_links(self):
         self.seed()
         real_open = os.open
@@ -235,6 +252,9 @@ class FileExport(Case):
         self.assertTrue(any(flags & os.O_DIRECTORY and flags & os.O_NOFOLLOW and fd is not None
                             for flags, fd in records))
 
+    @unittest.skipIf(os.name == 'nt',
+                     'the staging discipline is exercised through POSIX fd primitives; the Windows '
+                     'path pins kernel handles that cannot be intercepted portably')
     def test_m6_staging_creation_is_fd_relative_and_resists_symlink_substitution(self):
         self.seed()
         real_open = os.open
@@ -259,20 +279,30 @@ class FileExport(Case):
         real_replace, real_open = os.replace, os.open
         replacements = []
 
+        def staged_contents(src, kwargs):
+            # POSIX stages through fd-scoped primitives (Amendment B); Windows
+            # stages inside a pinned native directory, so the same observation
+            # reads the staged entries by path there.
+            fd = kwargs.get("src_dir_fd")
+            if fd is not None:
+                contents = []
+                for name in os.listdir(fd):
+                    if not stat.S_ISREG(os.stat(name, dir_fd=fd, follow_symlinks=False).st_mode):
+                        continue
+                    with os.fdopen(real_open(name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=fd), "rb") as f:
+                        contents.append(f.read())
+                return contents
+            return [p.read_bytes() for p in Path(src).parent.iterdir() if p.is_file()]
+
         def replace(src, dst, *args, **kwargs):
             if Path(dst).name in expected:
-                self.assertIsInstance(kwargs.get("src_dir_fd"), int)
-                self.assertIsInstance(kwargs.get("dst_dir_fd"), int)
+                if os.name != "nt":
+                    # The fd-scoped replacement boundary exists on POSIX only.
+                    self.assertIsInstance(kwargs.get("src_dir_fd"), int)
+                    self.assertIsInstance(kwargs.get("dst_dir_fd"), int)
                 if not replacements:
-                    contents = []
-                    fd = kwargs["src_dir_fd"]
-                    for name in os.listdir(fd):
-                        if not stat.S_ISREG(os.stat(name, dir_fd=fd, follow_symlinks=False).st_mode):
-                            continue
-                        with os.fdopen(real_open(name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=fd), "rb") as f:
-                            contents.append(f.read())
                     for content in expected.values():
-                        self.assertIn(content, contents)
+                        self.assertIn(content, staged_contents(src, kwargs))
                 replacements.append(Path(dst).name)
             return real_replace(src, dst, *args, **kwargs)
 

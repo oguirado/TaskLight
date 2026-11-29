@@ -1,7 +1,9 @@
 """Neighboring limits and benchmark identities stay independent of journal size."""
 import hashlib
 import json
+import os
 import re
+import unittest
 from unittest import mock
 
 from bridge.room import family, store
@@ -39,6 +41,8 @@ class IndependentLimits(JournalCase):
             stream.write(payload)
         self.assertEqual(path.stat().st_size, size)
 
+    @unittest.skipIf(os.name != "posix",
+                     "recipient-owned mailbox requires POSIX directory durability")
     def test_family_spool_receipt_read_bound_remains_32_mib(self):
         box, directory = self.mailbox()
         identity = "family-replay"
@@ -54,6 +58,8 @@ class IndependentLimits(JournalCase):
             box.publish(identity, replacement)
             self.assertEqual(json.loads(receipt_path.read_bytes())["result"], replacement)
 
+    @unittest.skipIf(os.name != "posix",
+                     "recipient-owned mailbox requires POSIX directory durability")
     def test_family_retained_identity_read_bound_remains_32_mib(self):
         box, directory = self.mailbox()
         identity = {"id": "family-replay", "source": "harness", "target": "board"}

@@ -58,6 +58,12 @@ def _home(home):
     v = os.environ.get("CW_HOME")
     if v:
         return v
+    if os.name == "nt":
+        # ntpath.expanduser ignores HOME; the wall tooling redirects the
+        # home through it, so an explicit HOME must win on Windows too.
+        redirected = os.environ.get("HOME")
+        if redirected:
+            return os.path.join(redirected, ".context-wall")
     return os.path.join(os.path.expanduser("~"), ".context-wall")
 
 

@@ -3,6 +3,7 @@
 from contextlib import redirect_stdout
 import io
 import json
+import os
 import signal
 import unittest
 from unittest import mock
@@ -31,6 +32,7 @@ class WaveStartupTests(unittest.TestCase):
             return wrapper
 
         out = io.StringIO()
+        launched = []
         with (
             mock.patch.object(wave, "_read_manifest", return_value=("demo", commands)),
             mock.patch.object(wave, "_terminal_history", return_value={}),
@@ -38,9 +40,23 @@ class WaveStartupTests(unittest.TestCase):
             mock.patch.object(wave.subprocess, "Popen", side_effect=spawn) as popen,
             redirect_stdout(out),
         ):
-            code = wave.main(["--manifest", "manifest.json"])
+            if os.name == "nt":
+                from bridge.room.ext import supervise
 
-        self.assertEqual(popen.call_count, 1)
+                def synthetic_launch(command, jobs, **streams):
+                    # The Windows launch path pins a kernel job object to a real
+                    # process handle; the synthetic wrapper stands in for it and
+                    # the launch count observes the same one-lane boundary.
+                    launched.append(command)
+                    return spawn(command, **streams), mock.Mock(terminate=lambda: None)
+
+                with mock.patch.object(supervise, "_launch_windows",
+                                       side_effect=synthetic_launch):
+                    code = wave.main(["--manifest", "manifest.json"])
+            else:
+                code = wave.main(["--manifest", "manifest.json"])
+
+        self.assertEqual(popen.call_count if os.name != "nt" else len(launched), 1)
         wrapper.send_signal.assert_called_once_with(signal.SIGTERM)
         wrapper.wait.assert_called_once()
         self.assertEqual(code, 1)

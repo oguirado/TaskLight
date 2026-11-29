@@ -1,6 +1,8 @@
 """Measure journal reads made by the coordinator while lanes append events."""
 
+import contextlib
 import json
+import os
 from unittest import mock
 
 from bridge.room.ext import wave
@@ -42,10 +44,20 @@ class WaveSnapshotTests(RoomCase):
             calls.append(("read", tuple(identities)))
             return terminal_history(room, identities)
 
-        with (
-            mock.patch.object(wave.subprocess, "Popen", side_effect=spawn),
-            mock.patch.object(wave, "_terminal_history", side_effect=read),
-        ):
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(mock.patch.object(wave.subprocess, "Popen", side_effect=spawn))
+            stack.enter_context(mock.patch.object(wave, "_terminal_history", side_effect=read))
+            if os.name == "nt":
+                from bridge.room.ext import supervise
+
+                def synthetic_launch(command, jobs, **streams):
+                    # The Windows launch path pins a kernel job object to a real
+                    # process handle; route it through the same synthetic spawn
+                    # so the wave wait loop runs against the fixture children.
+                    return spawn(command, **streams), mock.Mock(terminate=lambda: None)
+
+                stack.enter_context(mock.patch.object(supervise, "_launch_windows",
+                                                      side_effect=synthetic_launch))
             code, out, _ = self.invoke(wave.main, ["--manifest", str(manifest)])
 
         first, second, third = identities

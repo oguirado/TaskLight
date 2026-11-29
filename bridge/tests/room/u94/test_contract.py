@@ -10,7 +10,7 @@ from unittest.mock import patch
 from bridge.plan.fold import empty_projection, fold_plan
 from bridge.room import ext, store
 from .support import (Case, HERE, ROOT, call, event, expected_history, history_events,
-                      memory_event, tree)
+                      journal_reader, memory_event, tree)
 
 
 class Discovery(Case):
@@ -171,8 +171,9 @@ class ExportContract(Case):
 
     def test_m2_one_captured_prefix_per_tool(self):
         self.seed()
+        target, name = journal_reader()
         for invoke in (self.export, self.history):
-            with patch.object(store, "read", wraps=store.read) as reader:
+            with patch.object(target, name, wraps=getattr(target, name)) as reader:
                 invoke()
             self.assertEqual(reader.call_count, 1)
 

@@ -1,10 +1,24 @@
 """U141 fail-first transport parity, replay, receipts, and safety contracts."""
 import copy
 import os
+import unittest
 from unittest import mock
 
 from bridge.room import app
 from .support import TerminalCase, TERMINALS, TRANSPORTS
+
+# The mailbox transport drains the recipient-owned family mailbox, whose
+# ownership and directory-durability primitives the product refuses on
+# non-POSIX platforms by design (the same contract as U140/U145/U158).
+_MAILBOX_SKIP = unittest.skipIf(os.name != "posix",
+                                "recipient-owned mailbox requires POSIX directory durability")
+
+
+def _register(name, factory, *args, mailbox=False):
+    test = factory(*args)
+    if mailbox:
+        test = _MAILBOX_SKIP(test)
+    setattr(TerminalCleanupOracle, name, test)
 
 
 class TerminalCleanupOracle(TerminalCase):
@@ -170,12 +184,17 @@ for _transport in TRANSPORTS:
             ("no_plan_stop", no_plan_case),
             ("newer_plan_stop", newer_plan_case),
         ):
-            setattr(TerminalCleanupOracle, "test_" + _name + "_" + _transport + "_" + _state, _factory(_transport, _state))
+            _register("test_" + _name + "_" + _transport + "_" + _state,
+                      _factory, _transport, _state, mailbox=_transport == "mailbox")
         for _after in (False, True):
             _name = "crash_after_release" if _after else "crash_after_lifecycle"
-            setattr(TerminalCleanupOracle, "test_" + _name + "_" + _transport + "_" + _state, crash_case(_transport, _state, _after))
+            _register("test_" + _name + "_" + _transport + "_" + _state,
+                      crash_case, _transport, _state, _after, mailbox=_transport == "mailbox")
     for _state in ("deployed", "alive"):
-        setattr(TerminalCleanupOracle, "test_nonterminal_preserves_work_" + _transport + "_" + _state, nonterminal_case(_transport, _state))
+        _register("test_nonterminal_preserves_work_" + _transport + "_" + _state,
+                  nonterminal_case, _transport, _state, mailbox=_transport == "mailbox")
 
 for _state in ("deployed", "alive", "failed", "finished"):
-    setattr(TerminalCleanupOracle, "test_bootstrap_policy_" + _state, bootstrap_case(_state))
+    # Transport parity exercises the same policy through every transport,
+    # mailbox included, so these ride on the mailbox platform contract too.
+    _register("test_bootstrap_policy_" + _state, bootstrap_case, _state, mailbox=True)
