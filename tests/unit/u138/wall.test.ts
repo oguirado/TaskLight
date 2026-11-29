@@ -68,7 +68,7 @@ describe("U138 A1 / M1 navigation", () => {
   it("A1 fresh startup selects Agents before the ordered secondary views", () => {
     const h = start(); expectLanding(h.wallHost, "swarm");
     const tabs = [...h.wallHost.querySelectorAll<HTMLElement>('[role="tablist"] [role="tab"]')];
-    expect(tabs.map(accessibleName)).toEqual(DESTINATIONS.slice(0, 5));
+    expect(tabs.map(accessibleName)).toEqual(DESTINATIONS.slice(0, 2));
     const secondary = control(h.wallHost, "Swarm"); expect(secondary.closest('[role="tablist"]')).toBeNull();
     // A-V1: the Agents destination now precedes the secondary Wall tabs.
     expect(secondary.compareDocumentPosition(tabs[0]!) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
@@ -93,7 +93,7 @@ describe("U138 A1 / M1 navigation", () => {
       current.focus(); key(current, value!);
       expect(selected(h.wallHost)).toBe(expected!.toLowerCase()); expect(accessibleName(document.activeElement as HTMLElement)).toBe(expected);
     }
-    key(document.body, "6"); expect(selected(h.wallHost)).toBe("swarm");
+    key(document.body, "3"); expect(selected(h.wallHost)).toBe("swarm");
   });
   it.each(["input", "textarea", "select", "contenteditable", "nested-contenteditable"])(
     "A1 shortcuts are suppressed in %s", kind => {
@@ -113,8 +113,8 @@ describe("U138 A1 / M1 navigation", () => {
   it("M1 legacy direct mount keeps navigation controlled until update", () => {
     const vm = wallVM(), root = document.createElement("div"), onView = vi.fn(); document.body.append(root);
     const handle = mountWall(root, vm, { onView }); cleanup.push(() => handle.destroy());
-    key(document.body, "2"); expect(onView).toHaveBeenCalledExactlyOnceWith("agenda"); expectLanding(root);
-    handle.update({ ...vm, view: "agenda" }); expect(selected(root)).toBe("agenda");
+    key(document.body, "2"); expect(onView).toHaveBeenCalledExactlyOnceWith("memory"); expectLanding(root);
+    handle.update({ ...vm, view: "memory" }); expect(selected(root)).toBe("memory");
   });
   it.each([undefined, "bogus", "__proto__", HOSTILE])("M1 direct-mount invalid view %j also falls back to Wall", view => {
     const p = frozenPlan(), vm = wallVM(p, swarmVM(p)), root = document.createElement("div"); document.body.append(root);

@@ -47,8 +47,8 @@ describe("B14 update re-renders", () => {
     expect(host.children.length).toBe(1);
     expect(qa(host, ".app").length).toBe(1);
     expect(qa(host, "aside.rail").length).toBe(1);
-    // A-R40: five primary destinations plus secondary Swarm, U138 M1.
-    expect(qa(host, "button.nav-item").length).toBe(6);
+    // R78 V4: Wall, Memory (tabs) plus Agents = 3 nav destinations.
+    expect(qa(host, "button.nav-item").length).toBe(3);
   });
 
   it("update reflects changed task fields, status and removed tasks", () => {
@@ -80,12 +80,12 @@ describe("B14 update re-renders", () => {
   it("after update(), handlers still fire exactly once per interaction (no listener accumulation)", () => {
     const { host, handle, spies } = mountSpied();
     for (let i = 0; i < 4; i++) handle.update(vm());
-    click(q(host, 'button.nav-item[data-nav="agenda"]'));
+    click(q(host, 'button.nav-item[data-nav="memory"]'));
     click(q(host, "button.theme-toggle"));
     click(q(host, "button.ws-new"));
     click(q(host, "button.workspace"));
     key(document.body, "3");
-    expect(spies.onView.mock.calls).toEqual([["agenda"], ["diary"]]);
+    expect(spies.onView.mock.calls).toEqual([["memory"], ["swarm"]]);
     expect(spies.onThemeToggle).toHaveBeenCalledTimes(1);
     expect(spies.onNewWorkspace).toHaveBeenCalledTimes(1);
     expect(spies.onWorkspace).toHaveBeenCalledTimes(1);
@@ -195,7 +195,7 @@ describe("B14 destroy", () => {
 
   it("clicks on detached old nodes call no handler after destroy()", () => {
     const { host, handle, spies } = mountSpied();
-    const nav = q(host, 'button.nav-item[data-nav="diary"]');
+    const nav = q(host, 'button.nav-item[data-nav="memory"]');
     const ws = q(host, "button.workspace");
     const theme = q(host, "button.theme-toggle");
     const wsNew = q(host, "button.ws-new");

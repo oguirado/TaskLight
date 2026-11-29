@@ -59,6 +59,13 @@ function retainedVersions(history: unknown, section: string): readonly MemoryVer
   } catch { return undefined; }
 }
 
+function isGoalSection(s: Record<string, unknown>): boolean {
+  return (
+    asStr(s.id).trim().toLowerCase() === "goal" ||
+    asStr(s.label).trim().toLowerCase() === "goal"
+  );
+}
+
 export function renderMemoryView(
   doc: Document,
   memory: MemoryWithHistoryVM | undefined,
@@ -68,24 +75,6 @@ export function renderMemoryView(
   const sec = el(doc, "section", "memory");
   try {
     const raw = memory && typeof memory === "object" ? (memory as unknown as Record<string, unknown>) : undefined;
-    const exportPanel = el(doc, "div", "memory-export");
-    const commandLabel = el(doc, "label", "memory-export-label", "Memory export command");
-    exportPanel.appendChild(commandLabel);
-    const room = raw?.room;
-    if (typeof room === "string" && ROOM_RE.test(room)) {
-      const command = el(doc, "textarea", "memory-export-command");
-      command.readOnly = true;
-      command.spellcheck = false;
-      command.rows = 4;
-      command.setAttribute("aria-label", "Memory export command");
-      command.value = `python3 -m bridge.room call room_export --json '${JSON.stringify({ room, agent: "worker-a", what: "memory" })}'`;
-      commandLabel.appendChild(command);
-      exportPanel.appendChild(el(doc, "p", "memory-export-note",
-        "Run this command in the configured checkout with CW_HOME. It returns Markdown and does not automatically save a file."));
-    } else {
-      exportPanel.appendChild(el(doc, "p", "memory-export-note", "Command unavailable"));
-    }
-    sec.appendChild(exportPanel);
     const sections = raw && Array.isArray(raw.sections) ? (raw.sections as unknown[]) : [];
     const valid: Record<string, unknown>[] = [];
     for (const s of sections) {
@@ -94,9 +83,9 @@ export function renderMemoryView(
     }
     if (valid.length === 0) {
       sec.appendChild(el(doc, "p", "memory-empty", "No memory sections yet."));
-      return sec;
-    }
-    const capped = valid.slice(0, MEMORY_VIEW_LIMITS.SECTIONS_MAX);
+    } else {
+    const ordered = [...valid].sort((a, b) => Number(isGoalSection(b)) - Number(isGoalSection(a)));
+    const capped = ordered.slice(0, MEMORY_VIEW_LIMITS.SECTIONS_MAX);
     const list = el(doc, "div", "memory-list");
     for (const s of capped) {
       const id = asStr(s.id);
@@ -148,6 +137,30 @@ export function renderMemoryView(
       list.appendChild(panel);
     }
     sec.appendChild(list);
+    }
+    // The export command is power-user detail: hidden by default.
+    const exportDetails = el(doc, "details", "memory-export-details");
+    exportDetails.appendChild(el(doc, "summary", undefined, "Developer details"));
+    exportDetails.open = false;
+    const exportPanel = el(doc, "div", "memory-export");
+    const commandLabel = el(doc, "label", "memory-export-label", "Memory export command");
+    exportPanel.appendChild(commandLabel);
+    const room = raw?.room;
+    if (typeof room === "string" && ROOM_RE.test(room)) {
+      const command = el(doc, "textarea", "memory-export-command");
+      command.readOnly = true;
+      command.spellcheck = false;
+      command.rows = 4;
+      command.setAttribute("aria-label", "Memory export command");
+      command.value = `python3 -m bridge.room call room_export --json '${JSON.stringify({ room, agent: "worker-a", what: "memory" })}'`;
+      commandLabel.appendChild(command);
+      exportPanel.appendChild(el(doc, "p", "memory-export-note",
+        "Run this command in the configured checkout with CW_HOME. It returns Markdown and does not automatically save a file."));
+    } else {
+      exportPanel.appendChild(el(doc, "p", "memory-export-note", "Command unavailable"));
+    }
+    exportDetails.appendChild(exportPanel);
+    sec.appendChild(exportDetails);
   } catch { /* contained: never throw */ }
   return sec;
 }

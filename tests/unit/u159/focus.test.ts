@@ -129,18 +129,18 @@ describe("U159 Wall keyboard order", () => {
 
   it("AC4 a selected navigation control restores predictably under either navigation pattern", () => {
     const wall = mountFixture();
-    const agenda = one(wall.host, 'button[data-nav="agenda"]');
-    if (agenda.getAttribute("role") === "tab") {
+    const memory = one(wall.host, 'button[data-nav="memory"]');
+    if (memory.getAttribute("role") === "tab") {
       const selected = one(wall.host, '[role="tab"][aria-selected="true"]');
       selected.focus();
       selected.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
     } else {
-      agenda.focus();
+      memory.focus();
       enter();
     }
-    expect(key(document.activeElement)).toBe("nav:agenda");
+    expect(key(document.activeElement)).toBe("nav:memory");
     wall.refreshBeat();
-    const restored = one(wall.host, 'button[data-nav="agenda"]');
+    const restored = one(wall.host, 'button[data-nav="memory"]');
     expect(document.activeElement).toBe(restored);
     expect(domStops(wall.host)).toContain(restored);
     if (restored.getAttribute("role") === "tab") {

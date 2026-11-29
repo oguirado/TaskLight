@@ -9,7 +9,8 @@ type View = "wall" | "swarm";
 const WORKER = "first-worker";
 const NEW_WORKER = "second-worker";
 const READ_ERROR = "Can't read this workspace: Room data could not be read.";
-const SYNC_ERROR = "Can't read this workspace: Syncing workspace";
+const SYNC_NOTE = "Syncing workspace";
+const ERR_PREFIX = "Can't read this workspace:";
 
 function register(data: ReturnType<typeof dataFixture>, agent: string, state: "deployed" | "failed" = "deployed") {
   data.emit({ kind: "agent.lifecycle", state, run_id: "run-" + agent, op_id: state + "-" + agent }, "demo", agent);
@@ -58,9 +59,11 @@ describe.each(["swarm", "wall"] as const)("Agents preview with %s opened first",
       if (verified) expect(wall.board()).toContain("0 working · 0 waiting · 0 finished");
       status.synced = [];
       wall.refresh();
-      expectUnavailable(wall.board(), SYNC_ERROR);
+      expectUnavailable(wall.board(), SYNC_NOTE);
+      expect(wall.board()).not.toContain(ERR_PREFIX);
       wall.open("wall");
-      expectUnavailable(wall.board(), SYNC_ERROR);
+      expectUnavailable(wall.board(), SYNC_NOTE);
+      expect(wall.board()).not.toContain(ERR_PREFIX);
     } finally { wall.destroy(); }
   });
 
@@ -74,7 +77,8 @@ describe.each(["swarm", "wall"] as const)("Agents preview with %s opened first",
       register(data, NEW_WORKER);
       wall.refresh();
       const assertStale = (board: string) => {
-        expect(board).toContain(SYNC_ERROR);
+        expect(board).toContain(SYNC_NOTE);
+        expect(board).not.toContain(ERR_PREFIX);
         expect(board).toContain("Last verified inventory (stale)");
         expect(board).toContain(WORKER);
         expect(board).not.toContain(NEW_WORKER);
@@ -92,7 +96,8 @@ describe.each(["swarm", "wall"] as const)("Agents preview with %s opened first",
     try {
       const before = wall.board();
       expect(before).toContain(WORKER);
-      expect(before).toContain(SYNC_ERROR);
+      expect(before).toContain(SYNC_NOTE);
+      expect(before).not.toContain(ERR_PREFIX);
       expect(before).not.toContain(NEW_WORKER);
       wall.open("wall");
       expect(wall.board()).toBe(before);
@@ -103,7 +108,8 @@ describe.each(["swarm", "wall"] as const)("Agents preview with %s opened first",
       const after = wall.board();
       expect(after).toContain(NEW_WORKER);
       expect(after).toContain("1 failed");
-      expect(after).toContain(SYNC_ERROR);
+      expect(after).toContain(SYNC_NOTE);
+      expect(after).not.toContain(ERR_PREFIX);
       expect(after).not.toContain("Last verified inventory");
     } finally { wall.destroy(); }
   });
@@ -121,7 +127,7 @@ describe.each(["swarm", "wall"] as const)("Agents preview with %s opened first",
       wall.open("wall");
       const board = wall.board();
       expectUnavailable(board, READ_ERROR);
-      expect(board).not.toContain(SYNC_ERROR);
+      expect(board).not.toContain(SYNC_NOTE);
     } finally { wall.destroy(); }
   });
 

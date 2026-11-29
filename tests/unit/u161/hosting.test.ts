@@ -3,6 +3,8 @@ import type { AgentStore, AgentStoreOptions } from "../../../src/app/agent_store
 import type { AgentLink, AgentLinkDeps } from "../../../src/app/agent_link";
 import type { RoomEvent } from "../../../src/agents/types";
 import { EXT_ID, PagePort } from "../u37c/harness";
+import { mountWall } from "../../../src/views";
+import { toWallVM } from "../../../src/app/agent_store";
 import { A, B, CLOCK, FIRST_TITLE, SECOND_TITLE, event, expectClean, expectedProjection,
   history, opening, task } from "./history";
 
@@ -98,9 +100,24 @@ function expectSynced(): void {
 }
 function expectArchive(): void {
   workspace();
-  const button = document.querySelector<HTMLButtonElement>('button[data-nav="archive"]');
-  expect(button).not.toBeNull(); button!.click();
-  expect([...document.querySelectorAll(".archived-title")].map(node => node.textContent)).toEqual([FIRST_TITLE]);
+  // R78 V4: archive is not in navigation; it renders only via deep link (view archive).
+  expect(document.querySelector('button[data-nav="archive"]')).toBeNull();
+  const plan = captured.store!.plan("demo")!;
+  expect(plan, "archive fixture needs the live store projection").toBeDefined();
+  const holder = document.createElement("div");
+  document.body.append(holder);
+  const vm = toWallVM([], new Map(), {
+    nowMs: CLOCK, model: { state: "ready", label: "Model ready" }, network: "online",
+    workspace: "demo", view: "archive", archiveScope: "workspace",
+  }, [plan]);
+  const handle = mountWall(holder, vm, {});
+  try {
+    expect(holder.querySelector(".app")?.getAttribute("data-view")).toBe("archive");
+    expect([...holder.querySelectorAll(".archived-title")].map(node => node.textContent)).toEqual([FIRST_TITLE]);
+  } finally {
+    handle.destroy();
+    holder.remove();
+  }
   document.querySelector<HTMLButtonElement>('button[data-nav="wall"]')!.click();
 }
 function expectFault(lamport: number): void {

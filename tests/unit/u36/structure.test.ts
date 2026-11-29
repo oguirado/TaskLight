@@ -24,7 +24,7 @@ describe("B1 structure", () => {
     // A-U152: inactive lazy panels resolve every primary tab's aria-controls.
     expect(tags(main).slice(0, 3)).toEqual(["header", "section", "div"]);
     const inactive = Array.from(main.children).slice(3);
-    expect(inactive).toHaveLength(4);
+    expect(inactive).toHaveLength(1);
     for (const panel of inactive) {
       expect(panel.getAttribute("role")).toBe("tabpanel");
       expect((panel as HTMLElement).hidden).toBe(true);
@@ -123,8 +123,9 @@ describe("B3 views and navigation", () => {
     const { host } = mount();
     const buttons = qa<HTMLButtonElement>(host, ".navigation-panel button[data-nav]");
     // A-V1: Agents is first and the existing shortcuts stay attached to their destinations.
-    expect(buttons.map(button => button.dataset.nav)).toEqual(["swarm", "wall", "agenda", "diary", "archive", "memory"]);
-    expect(buttons.map(button => button.getAttribute("aria-keyshortcuts"))).toEqual(["6", "1", "2", "3", "4", "5"]);
+    // R78 V4: Wall 1, Memory 2, Agents 3; Agenda/Diary/Archive leave navigation.
+    expect(buttons.map(button => button.dataset.nav)).toEqual(["swarm", "wall", "memory"]);
+    expect(buttons.map(button => button.getAttribute("aria-keyshortcuts"))).toEqual(["3", "1", "2"]);
     const tabs = buttons.slice(1);
     expect(tabs.filter(button => button.tabIndex === 0)).toEqual([tabs[0]]);
     expect(host.querySelector("nav.nav")?.getAttribute("role")).toBeNull();
@@ -153,19 +154,20 @@ describe("B3 views and navigation", () => {
       const id = toggle.getAttribute("aria-controls")!;
       const panel = document.getElementById(id)!;
       expect(host.contains(panel)).toBe(true);
-      expect(panel.querySelectorAll("button[data-nav]")).toHaveLength(6);
+      expect(panel.querySelectorAll("button[data-nav]")).toHaveLength(3);
       return id;
     });
     expect(new Set(ids).size).toBe(2);
   });
   // A-R40: restore five primary tabs and keep Swarm secondary, U138 M1.
-  it("renders five primary nav buttons with data-nav, aria-keyshortcuts 1-5 and kbd.nav-key", () => {
+  // R78 V4: only Wall and Memory remain as primary tabs (Wall 1, Memory 2).
+  it("renders two primary nav buttons with data-nav, aria-keyshortcuts 1-2 and kbd.nav-key", () => {
     const { host } = mount();
     // A-V1: the five Wall destinations are now secondary tabs inside More.
     const items = qa<HTMLButtonElement>(host, '[role="tablist"] button.nav-item');
-    expect(items.map((b) => attr(b, "data-nav"))).toEqual(["wall", "agenda", "diary", "archive", "memory"]);
-    expect(items.map((b) => attr(b, "aria-keyshortcuts"))).toEqual(["1", "2", "3", "4", "5"]);
-    expect(items.map((b) => txt(q(b, "kbd.nav-key")))).toEqual(["1", "2", "3", "4", "5"]);
+    expect(items.map((b) => attr(b, "data-nav"))).toEqual(["wall", "memory"]);
+    expect(items.map((b) => attr(b, "aria-keyshortcuts"))).toEqual(["1", "2"]);
+    expect(items.map((b) => txt(q(b, "kbd.nav-key")))).toEqual(["1", "2"]);
     for (const b of items) {
       expect(b.tagName).toBe("BUTTON");
       expect(attr(b, "type")).toBe("button");
@@ -176,6 +178,12 @@ describe("B3 views and navigation", () => {
 
   it.each(ALL_VIEWS)("aria-current=page only on the active view (%s)", (view) => {
     const { host } = mount(vm({ view }));
+    // R78 V4: hidden legacy views render via deep link but have no nav button to mark.
+    if (view === "agenda" || view === "diary" || view === "archive") {
+      expect(qa(host, "button.nav-item[aria-current]")).toHaveLength(0);
+      expect(attr(q(host, ".app"), "data-view")).toBe(view);
+      return;
+    }
     const cur = qa(host, "button.nav-item[aria-current]");
     expect(cur.length).toBe(1);
     expect(attr(nth(cur, 0), "data-nav")).toBe(view);
@@ -192,7 +200,7 @@ describe("B3 views and navigation", () => {
     expect(Array.from(v.children).length).toBe(1);
   });
 
-  it.each(ALL_VIEWS)("clicking nav %s calls onView with that id and does not change the view itself", (target) => {
+  it.each(["wall"] as const)("clicking nav %s calls onView with that id and does not change the view itself", (target) => {
     const { host, spies } = mountSpied(vm({ view: "wall" }));
     click(q(host, `button.nav-item[data-nav="${target}"]`));
     expect(spies.onView).toHaveBeenCalledTimes(1);
@@ -204,19 +212,20 @@ describe("B3 views and navigation", () => {
 
   it("works without handlers (click does not throw)", () => {
     const { host } = mount();
-    expect(() => click(q(host, 'button.nav-item[data-nav="agenda"]'))).not.toThrow();
+    expect(() => click(q(host, 'button.nav-item[data-nav="wall"]'))).not.toThrow();
   });
 
   it("clicking on the nav icon or label bubbles to a single onView call", () => {
     const { host, spies } = mountSpied();
-    click(q(host, 'button.nav-item[data-nav="diary"] .nav-label'));
-    expect(spies.onView.mock.calls).toEqual([["diary"]]);
+    click(q(host, 'button.nav-item[data-nav="memory"] .nav-label'));
+    expect(spies.onView.mock.calls).toEqual([["memory"]]);
   });
 
   it("nav labels are the view names", () => {
     const { host } = mount();
     // A-R40: Memory is the last primary tab, U138 M1.
-    expect(txts(host, "nav.nav .nav-label")).toEqual(["Wall", "Agenda", "Diary", "Archive", "Memory"]);
+    // R78 V4: only Wall and Memory keep nav labels; legacy views are hidden.
+    expect(txts(host, "nav.nav .nav-label")).toEqual(["Wall", "Memory"]);
   });
 });
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DESTINATIONS, assertFocusContract, assertPanelContract, key, mount, name, nav, navButtons } from "./helpers";
 
 describe("U152 AC1 destination order and shortcuts", () => {
-  it("AC1 keeps Wall, Agenda, Diary, Archive, Memory, Swarm in order with shortcuts 1 through 6", () => {
+  it("AC1 keeps Wall, Memory, Agents in order with shortcuts 1, 2, 3 (R78 V4)", () => {
     const { host } = mount();
     const buttons = navButtons(host);
     expect(buttons.map(button => button.dataset.nav)).toEqual(DESTINATIONS.map(([view]) => view));
@@ -40,8 +40,8 @@ describe("U152 AC2 complete tabs or plain navigation", () => {
   });
 
   it.each(["ArrowRight", "ArrowLeft", "Home", "End"])("AC2 %s works for complete tabs; plain buttons retain native focus", value => {
-    const { host, onView } = mount({ view: "diary" });
-    const selected = nav(host, "diary");
+    const { host, onView } = mount({ view: "wall" });
+    const selected = nav(host, "wall");
     selected.focus();
     if (selected.getAttribute("role") !== "tab") {
       for (const button of navButtons(host)) {

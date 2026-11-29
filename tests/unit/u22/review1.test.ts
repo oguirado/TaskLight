@@ -105,7 +105,7 @@ describe("R1-1 production wiring builds real Firebase ports once config is real"
     expect(H.initializeAppCheck.mock.calls[0]![0]).toBe(H.app);
     expect(H.initializeAppCheck.mock.calls[0]![1]).toMatchObject({ isTokenAutoRefreshEnabled: true });
     expect(H.signInAnonymously).toHaveBeenCalledTimes(1);
-    expect(textOf()).toContain("anon-1");
+    expect(textOf()).not.toContain("anon-1"); // R78 V1: the uid must never be painted
   });
 
   it("prod main.ts hands the attested app to U06 (getAI sees the initializeApp result, only after App Check)", async () => {

@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { WallViewId } from "../../../src/views";
 import type { ViewId } from "../../../src/views/types";
 import { vm } from "./fixture";
 import { cleanup, key, mount, mountSpied, totalCalls } from "./helpers";
 
 afterEach(cleanup);
 
-const KEYS: [string, ViewId][] = [["1", "wall"], ["2", "agenda"], ["3", "diary"], ["4", "archive"]];
+// R78 V4: Wall 1, Memory 2, Agents 3. Agenda/Diary/Archive are deep-link only.
+const KEYS: [string, WallViewId][] = [["1", "wall"], ["2", "memory"], ["3", "swarm"]];
 
 describe("B12 keyboard", () => {
   it.each(KEYS)("key %s on the document calls onView(%s) once", (k, view) => {
@@ -14,13 +16,14 @@ describe("B12 keyboard", () => {
     expect(spies.onView.mock.calls).toEqual([[view]]);
   });
 
-  // A-U152: complete vertical tabs also retain the legacy Left/Right shortcuts.
+  // A-U152: vertical tabs retain the Left/Right shortcuts. R78 V4 has two tabs
+  // (Wall, Memory), so every arrow wraps to the other tab.
   it.each([
-    ["ArrowRight", "archive"], ["ArrowDown", "archive"], ["ArrowLeft", "agenda"],
-    ["ArrowUp", "agenda"], ["Home", "wall"], ["End", "memory"],
+    ["ArrowRight", "memory"], ["ArrowDown", "memory"], ["ArrowLeft", "memory"],
+    ["ArrowUp", "memory"], ["Home", "wall"], ["End", "memory"],
   ] as const)("tab %s selects and focuses %s", (value, view) => {
-    const { host, handle, spies } = mountSpied(vm({ view: "diary" }));
-    const button = host.querySelector<HTMLButtonElement>('button[data-nav="diary"]')!;
+    const { host, handle, spies } = mountSpied(vm({ view: "wall" }));
+    const button = host.querySelector<HTMLButtonElement>('button[data-nav="wall"]')!;
     button.focus();
     expect(key(button, value).defaultPrevented).toBe(true);
     expect(spies.onView).toHaveBeenCalledExactlyOnceWith(view);
@@ -48,10 +51,10 @@ describe("B12 keyboard", () => {
     const { host, handle, spies } = mountSpied();
     const toggle = host.querySelector<HTMLButtonElement>(".nav-toggle")!;
     toggle.click();
-    host.querySelector<HTMLButtonElement>('button[data-nav="agenda"]')!.focus();
+    host.querySelector<HTMLButtonElement>('button[data-nav="memory"]')!.focus();
     handle.update(vm({ now: "12:34" }));
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    const focused = host.querySelector<HTMLButtonElement>('button[data-nav="agenda"]')!;
+    const focused = host.querySelector<HTMLButtonElement>('button[data-nav="memory"]')!;
     expect(document.activeElement).toBe(focused);
     expect(key(focused, "Escape").defaultPrevented).toBe(true);
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
@@ -60,12 +63,12 @@ describe("B12 keyboard", () => {
     expect(totalCalls(spies)).toBe(0);
   });
 
-  // A-U152: number shortcuts retain their order and close an open disclosure.
-  it("shortcut 6 closes navigation and selects Swarm once", () => {
+  // A-U152: number shortcuts retain their order and close an open disclosure. R78 V4: 3 selects Agents.
+  it("shortcut 3 closes navigation and selects Agents once", () => {
     const { host, spies } = mountSpied();
     const toggle = host.querySelector<HTMLButtonElement>(".nav-toggle")!;
     toggle.click();
-    key(toggle, "6");
+    key(toggle, "3");
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     expect(spies.onView).toHaveBeenCalledExactlyOnceWith("swarm");
     expect(totalCalls(spies)).toBe(1);
@@ -74,7 +77,7 @@ describe("B12 keyboard", () => {
   it("works when dispatched straight at the document", () => {
     const { spies } = mountSpied();
     key(document, "3");
-    expect(spies.onView.mock.calls).toEqual([["diary"]]);
+    expect(spies.onView.mock.calls).toEqual([["swarm"]]);
   });
 
   it("does not change the view itself (controlled)", () => {
@@ -83,8 +86,8 @@ describe("B12 keyboard", () => {
     expect(host.querySelector(".app")?.getAttribute("data-view")).toBe("wall");
   });
 
-  // A-R40: shortcut 5 selects Memory; 6 selects secondary Swarm, U138 M1.
-  it.each([["5", "memory"], ["6", "swarm"]])("shortcut %s selects %s", (k, view) => {
+  // A-R40: shortcut 5/6 was renumbered by R78 V4 to 2 (Memory) and 3 (Agents).
+  it.each([["2", "memory"], ["3", "swarm"]])("shortcut %s selects %s", (k, view) => {
     const { spies } = mountSpied();
     key(document.body, k!);
     expect(spies.onView).toHaveBeenCalledExactlyOnceWith(view);
@@ -100,7 +103,7 @@ describe("B12 keyboard", () => {
   it.each([["ctrlKey"], ["metaKey"], ["altKey"], ["shiftKey"]] as const)("a held modifier (%s) suppresses the shortcut", (mod) => {
     const { spies } = mountSpied();
     key(document.body, "1", { [mod]: true });
-    key(document.body, "4", { [mod]: true });
+    key(document.body, "3", { [mod]: true });
     expect(spies.onView).not.toHaveBeenCalled();
   });
 
@@ -108,7 +111,7 @@ describe("B12 keyboard", () => {
     const { spies } = mountSpied();
     key(document.body, "2", { ctrlKey: true });
     key(document.body, "2");
-    expect(spies.onView.mock.calls).toEqual([["agenda"]]);
+    expect(spies.onView.mock.calls).toEqual([["memory"]]);
   });
 
   describe("ignored while focus is in an editable control", () => {
@@ -146,7 +149,7 @@ describe("B12 keyboard", () => {
       d.setAttribute("contenteditable", "false");
       document.body.appendChild(d);
       key(d, "3");
-      expect(spies.onView.mock.calls).toEqual([["diary"]]);
+      expect(spies.onView.mock.calls).toEqual([["swarm"]]);
     });
 
     it("a button, link or plain element keeps the shortcut working", () => {
@@ -155,8 +158,8 @@ describe("B12 keyboard", () => {
       document.body.appendChild(b);
       b.focus();
       key(b, "1");
-      key(document.body, "4");
-      expect(spies.onView.mock.calls).toEqual([["wall"], ["archive"]]);
+      key(document.body, "2");
+      expect(spies.onView.mock.calls).toEqual([["wall"], ["memory"]]);
     });
 
     it("after the editable loses focus the shortcut works again", () => {
@@ -167,7 +170,7 @@ describe("B12 keyboard", () => {
       key(input, "2");
       input.blur();
       key(document.body, "2");
-      expect(spies.onView.mock.calls).toEqual([["agenda"]]);
+      expect(spies.onView.mock.calls).toEqual([["memory"]]);
     });
   });
 
@@ -182,11 +185,11 @@ describe("B12 keyboard", () => {
     const handler = vi.fn<(v: ViewId) => void>();
     mount(vm(), { onView: handler }, other);
     key(other, "2");
-    expect(handler.mock.calls).toEqual([["agenda"]]);
+    expect(handler.mock.calls).toEqual([["memory"]]);
     expect(spies.onView).not.toHaveBeenCalled();
     key(document.body, "3");
     expect(handler).toHaveBeenCalledTimes(1);
-    expect(spies.onView.mock.calls).toEqual([["diary"]]);
+    expect(spies.onView.mock.calls).toEqual([["swarm"]]);
   });
 
   it("each mounted wall reacts once per key press (two instances = two separate calls, no duplicates per instance)", () => {

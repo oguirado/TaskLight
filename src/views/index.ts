@@ -28,7 +28,7 @@ import {
   renderPhaseTaskCards,
 } from "./plan";
 import { renderMemoryView } from "./memory";
-import { renderSwarmView } from "./swarm";
+import { describeSyncFeedback, renderSwarmView } from "./swarm";
 import type { AgentBoardViewModel } from "./swarm";
 import { renderNarrator } from "./narrator";
 import { renderAgentStrip } from "./agent_strip";
@@ -245,13 +245,14 @@ function minExpiry(vm: WallMountVM): number | undefined {
 
 const ATT_ORDER: Record<string, number> = { now: 0, high: 1, low: 2, none: 3 };
 
+// R78 V4: Agenda, Diary and Archive stay renderable for deep links but leave navigation.
 const VIEWS: [WallViewId, string][] = [
   ["wall", "Wall"],
-  ["agenda", "Agenda"],
-  ["diary", "Diary"],
-  ["archive", "Archive"],
   ["memory", "Memory"],
 ];
+const VIEW_TITLES: Record<WallViewId, string> = {
+  wall: "Wall", agenda: "Agenda", diary: "Diary", archive: "Archive", memory: "Memory", swarm: "Agents",
+};
 const DESTINATIONS: [WallViewId, string][] = [...VIEWS, ["swarm", "Agents"]];
 
 function isOpenTask(t: unknown): boolean {
@@ -656,7 +657,7 @@ export function mountWall(host: HTMLElement, vm: WallMountVM, handlers?: WallMou
         return;
       }
     }
-    const idx = ["1", "2", "3", "4", "5", "6"].indexOf(e.key);
+    const idx = /^[1-9]$/.test(e.key) ? Number(e.key) - 1 : -1;
     if (idx < 0) return;
     const entry = DESTINATIONS[idx];
     if (!entry) return;
@@ -919,9 +920,10 @@ export function mountWall(host: HTMLElement, vm: WallMountVM, handlers?: WallMou
     agentsNav.id = `${instanceId}-swarm-tab`;
     agentsNav.setAttribute("aria-label", "Agents");
     agentsNav.setAttribute("data-nav", "swarm");
-    agentsNav.setAttribute("aria-keyshortcuts", "6");
+    agentsNav.setAttribute("aria-keyshortcuts", "3");
     if (view === "swarm") agentsNav.setAttribute("aria-current", "page");
     nav.prepend(agentsNav);
+    const viewInTabs = VIEWS.some(([v]) => v === view);
     for (const [i, [vid, label]] of VIEWS.entries()) {
       const b = el(doc, "button", "nav-item");
       b.type = "button";
@@ -931,7 +933,7 @@ export function mountWall(host: HTMLElement, vm: WallMountVM, handlers?: WallMou
       b.setAttribute("role", "tab");
       b.setAttribute("aria-selected", String(vid === view));
       b.setAttribute("aria-controls", `${instanceId}-${vid}-panel`);
-      b.tabIndex = vid === view || (view === "swarm" && vid === "wall") ? 0 : -1;
+      b.tabIndex = vid === view || (vid === "wall" && !viewInTabs) ? 0 : -1;
       const shortcut = i + 1;
       b.setAttribute("aria-keyshortcuts", String(shortcut));
       if (vid === view) b.setAttribute("aria-current", "page");
@@ -957,10 +959,14 @@ export function mountWall(host: HTMLElement, vm: WallMountVM, handlers?: WallMou
     narrationPanel.hidden = !narrationOpen;
     narrationTrigger.setAttribute("aria-controls", narrationPanel.id);
     const showNarration = (): void => {
-      const narrationText = input.swarm?.sync_error !== undefined
-        ? `Can't read this workspace: ${input.swarm.sync_error}`
-        : input.swarm?.agents.map(agent => `${agent.agent}: ${("state" in agent ? agent.state : agent.activity)}.`).join(" ")
-          || "No agents in this room";
+      const rawSync = input.swarm?.sync_error;
+      const voice = rawSync === undefined ? undefined : describeSyncFeedback(rawSync);
+      const narrationText = voice?.kind === "error"
+        ? `Can't read this workspace: ${voice.message}`
+        : voice?.kind === "progress"
+          ? voice.message
+          : input.swarm?.agents.map(agent => `${agent.agent}: ${("state" in agent ? agent.state : agent.activity)}.`).join(" ")
+            || "No agents in this room";
       narrationPanel.replaceChildren(renderNarrator(doc, { kind: "rules", source: null, text: narrationText }, () => render(currentVm)));
     };
     if (narrationOpen) showNarration();
@@ -1156,7 +1162,7 @@ export function mountWall(host: HTMLElement, vm: WallMountVM, handlers?: WallMou
     const topbar = el(doc, "header", "topbar");
     const titles = el(doc, "div", "topbar-titles");
     titles.appendChild(el(doc, "p", "view-eyebrow", effWs ? asStr((effWs as { name?: unknown }).name) : ""));
-    const viewTitle = DESTINATIONS.find((v) => v[0] === view)?.[1] ?? view;
+    const viewTitle = VIEW_TITLES[view] ?? view;
     titles.appendChild(el(doc, "h1", "view-title", viewTitle));
     const knownWorkspace = workspaces.some((w) => w && typeof w === "object" && (w as { id?: unknown }).id === workspaceId);
     const openForRaw = knownWorkspace ? tasks.filter((t) => t && (t as TaskVM).workspace === workspaceId && isOpenTask(t as TaskVM)).length : 0;

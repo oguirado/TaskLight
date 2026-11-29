@@ -9,7 +9,7 @@ describe("U165 M1 different-view navigation", () => {
     it.each(ENTRIES)(`M1 ${mode}: %s navigation resets the root after all restored focus`, entry => {
       const root = scrollingRoot(mode), wall = mountFixture();
       const initial = one(wall.host, 'button[data-nav="wall"]');
-      const destination = one(wall.host, 'button[data-nav="agenda"]');
+      const destination = one(wall.host, 'button[data-nav="memory"]');
       (entry === "mouse" ? destination : initial).focus();
       document.documentElement.scrollTop = 357;
       root.scrollTop = 731;
@@ -24,7 +24,7 @@ describe("U165 M1 different-view navigation", () => {
       if (entry === "mouse") destination.click();
       else press(initial, entry === "tab-arrow" ? "ArrowDown" : "2");
 
-      expect(one(wall.host, ".app").getAttribute("data-view")).toBe("agenda");
+      expect(one(wall.host, ".app").getAttribute("data-view")).toBe("memory");
       expect(focus, "The fixture must exercise focus restoration").toHaveBeenCalled();
       expect(root.scrollTop, "Different-view navigation must finish at the root start after focus").toBe(0);
       if (mode === "scrollingElement") {

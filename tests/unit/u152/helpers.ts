@@ -2,11 +2,10 @@ import { afterEach, beforeEach, expect, vi } from "vitest";
 import { mountWall, type WallMountHandle, type WallMountHandlers, type WallMountVM, type WallViewId } from "../../../src/views";
 import { deriveSwarmViewModel } from "../../../src/app/swarm_vm";
 
-// A-V1: Agents comes first; numeric shortcuts keep their original destinations.
+// R78 V4: Agents comes first; legacy Agenda/Diary/Archive leave the tab order.
 export const DESTINATIONS = [
-  ["swarm", "Agents", "6"],
-  ["wall", "Wall", "1"], ["agenda", "Agenda", "2"], ["diary", "Diary", "3"],
-  ["archive", "Archive", "4"], ["memory", "Memory", "5"],
+  ["swarm", "Agents", "3"],
+  ["wall", "Wall", "1"], ["memory", "Memory", "2"],
 ] as const;
 
 const handles: WallMountHandle[] = [];

@@ -50,7 +50,7 @@ describe("U126 Memory history disclosure", () => {
     const m = memory({ goal: EXPECTED, notes: [] });
     m.sections = [...m.sections, { id: "notes", label: "Notes", text: "", required: true, empty: true, rev: 0, maxChars: 2000 }];
     const root = render(m);
-    expect([...root.querySelectorAll("details > summary")].map(text)).toEqual(["History", "History"]);
+    expect([...root.querySelectorAll("details > summary")].map(text)).toEqual(["History", "History", "Developer details"]);
     expect(root.querySelector('[data-section-id="goal"] details')?.textContent).toContain("old");
     expect(root.querySelector('[data-section-id="notes"] details')?.textContent).toContain("No retained versions");
     expect(root.querySelector('[data-section-id="notes"] details')?.textContent).not.toContain("old");

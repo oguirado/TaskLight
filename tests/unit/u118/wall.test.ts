@@ -73,8 +73,16 @@ describe("U118 A1 / M1-M3 landing and lifecycle", () => {
     expect(text(strip!)).not.toContain("work-executor");
   });
   // A-R40: accept Agenda and Archive as explicit destinations, U138 M1 / Oracle amendments.
+  // R78 V4: Agenda/Diary/Archive leave navigation but still render via deep links.
   it.each(["wall", "agenda", "diary", "archive", "memory", "swarm"])("A1 preserves explicit initialView %s", initialView => {
-    const h = start({ initialView }); expect(selected(h.wallHost)).toBe(initialView);
+    const h = start({ initialView });
+    if (["agenda", "diary", "archive"].includes(initialView)) {
+      expect(h.wallHost.querySelector(".app")?.getAttribute("data-view")).toBe(initialView);
+      expect(h.wallHost.querySelector("h1")?.textContent).toBe(initialView[0]!.toUpperCase() + initialView.slice(1));
+      expect(h.wallHost.querySelector(`button[data-nav="${initialView}"]`)).toBeNull();
+    } else {
+      expect(selected(h.wallHost)).toBe(initialView);
+    }
   });
   // A-R40: invalid initial values fall back to Wall; Agenda/Archive are valid, U138 M1 / Oracle amendments.
   it.each(["__proto__", "<img src=x onerror=alert(1)>", "", null, 7])(
@@ -94,9 +102,10 @@ describe("U118 A1 / M1-M3 landing and lifecycle", () => {
   });
   it.each(["agenda", "archive"])("A1 runtime navigation accepts restored %s", value => {
     // A-R40: restored destinations navigate without selecting a task or writing, U138 M1/M7.
+    // R78 V4: restored legacy views render via deep link; there is no nav button to mark selected.
     const h = start({ initialView: "wall" });
     navigate(value);
-    expect(selected(h.wallHost)).toBe(value);
+    expect(h.wallHost.querySelector(".app")?.getAttribute("data-view")).toBe(value);
     expect(h.wall.selection()).toBeNull(); expect(h.post).not.toHaveBeenCalled();
   });
   // A-R40: Agenda/Archive navigation is valid; retain mutation-free rejection of invalid values, U138 M1.

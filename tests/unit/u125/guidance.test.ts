@@ -149,12 +149,12 @@ describe("U125 A3 explicit registration, deployment and retained cards", () => {
     expect(text(h.wallHost)).toContain("No harness connected");
     expect(text(h.wallHost)).not.toContain("No agents deployed");
   });
-  it.each(["finished", "failed"] as const)("A3 %s registration retains its card but is not an active deployment", async lifecycle => {
+  it.each(["finished", "failed"] as const)("A3 %s registration retains its card and suppresses the deployment notice (R78 V9)", async lifecycle => {
     const h = mount({ data: registeredData({ alpha: { lifecycle, run_id: "r1", harness: "Fixture harness" } }) }); await flush();
     expect(text(h.wallHost)).toContain("alpha");
     expect(text(h.wallHost)).toContain(lifecycle === "failed" ? "Failed" : "Finished");
     expect(text(h.wallHost)).not.toContain("No harness connected");
-    expect(text(h.wallHost)).toContain("No agents deployed");
+    expect(text(h.wallHost)).not.toContain("No agents deployed");
   });
   it("A3 the specified deployed fixture retains Deployed · no plan yet and has no false notices", async () => {
     const h = mount({ data: registeredData({ alpha: { lifecycle: "deployed", run_id: "r1", harness: "Fixture harness" } }) }); await flush();
@@ -167,7 +167,8 @@ describe("U125 A3 explicit registration, deployment and retained cards", () => {
     data.emit({ kind: "activity.beat", task_id: "T01", micro_id: "T01.M01", run_id: "r1", op_id: "scratch-beat-0001" });
     const h = mount({ data }); await flush();
     expect(text(h.wallHost)).toContain("alpha");
-    expect(text(h.wallHost)).toContain("No harness connected"); expect(text(h.wallHost)).toContain("No agents deployed");
+    // Owner card shown; only the harness-registration notice stays (R78 V9).
+    expect(text(h.wallHost)).toContain("No harness connected"); expect(text(h.wallHost)).not.toContain("No agents deployed");
   });
   it.each(["connecting", "unreachable", "resyncing", "unsynced", "unknown"])(
     "A3 Amendment B suppresses every registration/deployment notice while %s", async gate => {
@@ -299,7 +300,7 @@ describe("U125 A6 hostile text, help focus and announcements", () => {
   it("M6 guidance leaves existing landing navigation, Models and Messages (legacy) available", async () => {
     const h = mount({ view: "wall" }); await flush();
     expect(h.wallHost.querySelector(".app")?.getAttribute("data-view")).toBe("wall");
-    for (const label of ["Wall", "Diary", "Memory", "Agents", "Models", "Messages (legacy)", "New workspace"]) control(h.wallHost, label);
+    for (const label of ["Wall", "Memory", "Agents", "Models", "Messages (legacy)", "New workspace"]) control(h.wallHost, label);
     expect(h.wallHost.querySelector('textarea,input:not([type="hidden"]),[contenteditable="true"]')).toBeNull();
     expect(h.chatHost.getAttribute("data-open")).toBe("false");
   });

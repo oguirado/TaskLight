@@ -45,14 +45,21 @@ describe("O6 read-only memory", () => {
   });
 });
 describe("O7 navigation and lifecycle", () => {
-  it("O7 archive ArrowRight activates/focuses memory and announces, then Home/End/ArrowLeft", () => {
+  it("O7 wall ArrowRight activates/focuses memory and announces, then Home/End/ArrowLeft", () => {
     const reference = renderMemoryView(document, memory());
-    const onView = vi.fn(); const { host, handle } = mount(wall({ view: "archive" }), { onView });
-    expect(all(host, '[role="tablist"] [role="tab"]')).toHaveLength(5);
-    for (const view of ["wall", "agenda", "diary", "archive", "memory"]) {
-      expect(tab(host, view).getAttribute("aria-selected")).toBe(String(view === "archive"));
+    const onView = vi.fn(); const { host, handle } = mount(wall({ view: "wall" }), { onView });
+    // R78 V4: only Wall and Memory are tabs; Agents is a nav button, legacy views have no nav entry.
+    expect(all(host, '[role="tablist"] [role="tab"]')).toHaveLength(2);
+    for (const view of ["wall", "memory"]) {
+      expect(tab(host, view).getAttribute("aria-selected")).toBe(String(view === "wall"));
     }
-    const archive = tab(host, "archive"); archive.focus(); key(archive, "ArrowRight");
+    expect(tab(host, "wall").getAttribute("aria-keyshortcuts")).toBe("1");
+    expect(tab(host, "memory").getAttribute("aria-keyshortcuts")).toBe("2");
+    expect(host.querySelector('button[data-nav="swarm"]')?.getAttribute("aria-keyshortcuts")).toBe("3");
+    for (const legacy of ["agenda", "diary", "archive"]) {
+      expect(host.querySelector(`button[data-nav="${legacy}"]`), `${legacy} must not offer a nav button`).toBeNull();
+    }
+    const wallTab = tab(host, "wall"); wallTab.focus(); key(wallTab, "ArrowRight");
     expect(onView).toHaveBeenLastCalledWith("memory");
     // mountWall remains controlled, as required by the legacy contract: simulate owner update.
     handle.update(wall({ view: "memory" }));
@@ -67,7 +74,14 @@ describe("O7 navigation and lifecycle", () => {
     expect(text(q(host, '[aria-live="polite"]'))).toMatch(/wall.*view/i);
     key(first, "End"); expect(onView).toHaveBeenLastCalledWith("memory");
     handle.update(wall({ view: "memory" }));
-    key(tab(host, "memory"), "ArrowLeft"); expect(onView).toHaveBeenLastCalledWith("archive");
+    key(tab(host, "memory"), "ArrowLeft"); expect(onView).toHaveBeenLastCalledWith("wall");
+    // Agents is reached by digit 3, not by the tab arrow cycle.
+    key(tab(host, "memory"), "3"); expect(onView).toHaveBeenLastCalledWith("swarm");
+    // Legacy views stay renderable by deep link only.
+    handle.update(wall({ view: "archive" }));
+    expect(host.querySelector(".app")?.getAttribute("data-view")).toBe("archive");
+    expect(host.querySelector("h1")?.textContent).toBe("Archive");
+    expect(host.querySelector('button[data-nav="archive"]')).toBeNull();
   });
   it("O7 phase selection invokes callback and announces the selection", () => {
     const onSelectPhase = vi.fn(); const announce = vi.fn();
@@ -83,10 +97,10 @@ describe("O7 navigation and lifecycle", () => {
     const onView = vi.fn(); const onOpenTask = vi.fn(); const onOpenModels = vi.fn();
     const { host, handle } = mount(wall(), { onView, onOpenTask, onOpenModels });
     expect(text(host)).toContain(plan().title); expect(text(expected)).toContain(plan().title);
-    const retained = all(host, "button, .task"); const archive = tab(host, "archive");
+    const retained = all(host, "button, .task"); const memoryTab = tab(host, "memory");
     handle.destroy(); expect(host.childNodes).toHaveLength(0);
     const calls = [onView.mock.calls.length, onOpenTask.mock.calls.length, onOpenModels.mock.calls.length];
-    for (const n of retained) n.click(); key(archive, "ArrowRight"); key(document, "2");
+    for (const n of retained) n.click(); key(memoryTab, "ArrowRight"); key(document, "2");
     expect([onView.mock.calls.length, onOpenTask.mock.calls.length, onOpenModels.mock.calls.length]).toEqual(calls);
     expect(() => handle.destroy()).not.toThrow();
   });

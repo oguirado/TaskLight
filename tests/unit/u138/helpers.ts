@@ -17,7 +17,7 @@ export {
   accessibleName, clock, control, flush, models, noExecutableLabels, roomFixture, text, visible, visibleText,
 };
 export const cleanup: Array<() => void> = [];
-export const DESTINATIONS = ["Wall", "Agenda", "Diary", "Archive", "Memory", "Swarm"] as const;
+export const DESTINATIONS = ["Wall", "Memory", "Swarm"] as const;
 
 export function deterministic(): void {
   beforeEach(() => {

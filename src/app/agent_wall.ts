@@ -650,7 +650,8 @@ export function startAgentWall(d: AgentWallDeps): AgentWall {
     }, value => value === legacyReplayStatus || typeof value === "boolean");
     const canCacheBoard = replayStatus === false || replayStatus === legacyReplayStatus;
     const guidance: WorkspaceGuidanceVM = {
-      room: workspace, heading: null, action: null, connected,
+      // An unknown workspace must not paint an empty "Workspace:" label.
+      room: workspace.length > 0 ? workspace : "No workspace", heading: null, action: null, connected,
       saved: !connected && (wallVm.plan !== undefined || wallVm.tasks.some(task => task.workspace === workspace)
         || (events?.length ?? 0) > 0), notices: [],
     };
@@ -691,7 +692,14 @@ export function startAgentWall(d: AgentWallDeps): AgentWall {
         if (!records.some(record => typeof record?.harness === "string" && record.harness.trim().length > 0)) {
           guidance.notices.push({ heading: "No harness connected", action: "No harness registration recorded here; live MCP connection status is unknown" });
         }
-        if (!records.some(record => record?.lifecycle === "deployed" || record?.lifecycle === "alive")) {
+        // A shown card at any liveness (including finished) contradicts this
+        // notice, so only a truly card-less room gets it.
+        let hasShownCard = false;
+        try {
+          hasShownCard = deriveSwarmViewModel({ room: workspace, projection,
+            events: events ?? [], nowMs, connected }).agents.length > 0;
+        } catch { hasShownCard = false; }
+        if (!hasShownCard && !records.some(record => record?.lifecycle === "deployed" || record?.lifecycle === "alive")) {
           guidance.notices.push({ heading: "No agents deployed", action: "No active deployment recorded; ask your harness to deploy agents",
             body: "Ask your harness to follow the documented hook setup in docs/HARNESS_HOOKS.md." });
         }

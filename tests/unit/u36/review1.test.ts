@@ -68,7 +68,7 @@ describe("R4 keys typed inside contenteditable descendants are ignored (B12)", (
     const island = document.createElement("div"); island.setAttribute("contenteditable", "false");
     const span = document.createElement("span"); island.appendChild(span); ed.appendChild(island); document.body.appendChild(ed);
     key(span, "3");
-    expect(spies.onView.mock.calls).toEqual([["diary"]]);
+    expect(spies.onView.mock.calls).toEqual([["swarm"]]);
     ed.remove();
   });
 });

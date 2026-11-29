@@ -295,6 +295,35 @@ export type AgentBoardViewModel = SwarmViewModel & Readonly<{
   stale?: true;
   unassigned?: readonly PlanTask[];
 }>;
+
+export type SyncFeedback =
+  | { kind: "none" }
+  | { kind: "progress"; message: string }
+  | { kind: "error"; message: string; detail?: string; needsHelp?: boolean };
+
+/** Classify a board sync reason for R78 V3/V8: sync states are progress, codes become sentences. */
+export function describeSyncFeedback(raw: string | undefined): SyncFeedback {
+  if (raw === undefined) return { kind: "none" };
+  const trimmed = raw.trim();
+  if (trimmed === "") return { kind: "error", message: "reason unknown" };
+  if (/syncing|resyncing|connecting/i.test(trimmed)) return { kind: "progress", message: trimmed };
+  if (trimmed === "NOT_LISTED") {
+    return { kind: "error", message: "The TaskLight Connector extension is not installed or not enabled in this browser.", detail: "NOT_LISTED", needsHelp: true };
+  }
+  if (trimmed === "RETRIES_EXHAUSTED") {
+    return { kind: "error", message: "The connection could not be established after several retries.", detail: "RETRIES_EXHAUSTED" };
+  }
+  if (trimmed === "room_read_failed") {
+    return { kind: "error", message: "Room data could not be read.", detail: "room_read_failed" };
+  }
+  if (trimmed === "room_sync_failed") {
+    return { kind: "error", message: "Room synchronization could not complete.", detail: "room_sync_failed" };
+  }
+  if (/^[A-Z][A-Z0-9_]*$/.test(trimmed) || /^[a-z][a-z0-9_]*_[a-z0-9_]+$/.test(trimmed)) {
+    return { kind: "error", message: "This workspace could not be read.", detail: trimmed };
+  }
+  return { kind: "error", message: trimmed };
+}
 type InventoryAgent = SwarmAgentVM & Partial<AgentInventoryRow>;
 
 function bubbleIndicator(doc: Document, state: string, done: number, total: number, task: boolean): HTMLElement {
@@ -433,16 +462,39 @@ export function renderSwarmView(doc: Document, vm: SwarmViewModel): HTMLElement 
   summary.setAttribute("aria-atomic", "true");
   header.append(summary);
   root.append(header, element(doc, "p", "swarm-room", `Room · ${vm.room}`));
-  if (snapshot.sync_error !== undefined) {
-    const error = element(doc, "p", "swarm-sync-error", `Can't read this workspace: ${snapshot.sync_error.trim() || "reason unknown"}`);
-    error.setAttribute("role", "alert");
-    root.append(error);
+  const feedback = describeSyncFeedback(snapshot.sync_error);
+  if (feedback.kind === "progress") {
+    const note = element(doc, "p", "swarm-sync-progress", feedback.message);
+    note.setAttribute("role", "status");
+    root.append(note);
+  } else if (feedback.kind === "error") {
+    if (feedback.detail !== undefined || feedback.needsHelp === true) {
+      const error = element(doc, "div", "swarm-sync-error");
+      error.setAttribute("role", "alert");
+      error.append(element(doc, "p", "swarm-sync-error-message", `Can't read this workspace: ${feedback.message}`));
+      if (feedback.detail !== undefined) {
+        error.append(element(doc, "p", "swarm-sync-error-detail", `Code: ${feedback.detail}`));
+      }
+      if (feedback.needsHelp === true) {
+        error.append(element(doc, "button", "workspace-help", "Open workspace help"));
+        const link = element(doc, "a", "ws-help-link", "Read the desktop setup guide");
+        link.setAttribute("href", "https://github.com/oguirado/TaskLight/blob/main/docs/DESKTOP_SETUP.md");
+        link.setAttribute("target", "_blank");
+        link.setAttribute("rel", "noopener noreferrer");
+        error.append(link);
+      }
+      root.append(error);
+    } else {
+      const error = element(doc, "p", "swarm-sync-error", `Can't read this workspace: ${feedback.message}`);
+      error.setAttribute("role", "alert");
+      root.append(error);
+    }
   }
   if (snapshot.stale) root.append(element(doc, "p", "swarm-stale", "Last verified inventory (stale)"));
   const lanes = element(doc, "div", "swarm-lanes");
   lanes.setAttribute("role", "group");
   lanes.setAttribute("aria-label", "Agent lanes");
-  if (snapshot.sync_error !== undefined) lanes.dataset.stale = "true";
+  if (feedback.kind === "error") lanes.dataset.stale = "true";
   root.append(lanes);
   // Board snapshots can carry tasks in journal order with their ordinary claims.
   // Use the pipeline's owner and accepted attempts for both live and stale snapshots.

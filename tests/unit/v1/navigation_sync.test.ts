@@ -34,7 +34,7 @@ describe("V1 M1 default and secondary navigation", () => {
     expect(visibleText(wall.host)).toContain("z-lead");
   });
 
-  it("M1 More exposes every secondary destination, Models and narration", () => {
+  it("M1 More exposes Wall and Memory; Models and narration remain reachable (R78 V4)", () => {
     const wall = mounted(); const trigger = more(wall.host);
     // A labelled group or the controlled disclosure panel is enough; no menu tag/class is prescribed.
     const controlled = trigger.getAttribute("aria-controls");
@@ -42,19 +42,20 @@ describe("V1 M1 default and secondary navigation", () => {
       [...wall.host.querySelectorAll<HTMLElement>('[aria-label="More"],[role="group"],[role="menu"]')]
         .find(n => n.contains(trigger) || /Wall/.test(text(n)));
     expect(group, "M1 secondary navigation belongs to More").toBeTruthy();
-    for (const label of ["Wall", "Agenda", "Diary", "Archive", "Memory", "Models"]) {
+    for (const label of ["Wall", "Memory"]) {
       const destination = control(wall.host, label);
       expect(group!.contains(destination), `M1 ${label} is in the More group`).toBe(true);
     }
-    expect([...group!.querySelectorAll<HTMLElement>('button,summary,[role="button"],a[href]')]
-      .some(n => visible(n) && /narrat/i.test(name(n))), "M1 narration remains reachable in More").toBe(true);
-    for (const [id, label] of [["wall", "Wall"], ["agenda", "Agenda"], ["diary", "Diary"], ["archive", "Archive"], ["memory", "Memory"]] as const) {
+    expect(control(wall.host, "Models"), "M1 Models remains reachable").toBeDefined();
+    expect([...wall.host.querySelectorAll<HTMLElement>('button,summary,[role="button"],a[href]')]
+      .some(n => visible(n) && /narrat/i.test(name(n))), "M1 narration remains reachable").toBe(true);
+    for (const [id, label] of [["wall", "Wall"], ["memory", "Memory"]] as const) {
       more(wall.host); control(wall.host, label).click();
       expect(wall.host.querySelector(".app")?.getAttribute("data-view")).toBe(id);
     }
   });
 
-  it.each([["1", "wall"], ["2", "agenda"], ["3", "diary"], ["4", "archive"], ["5", "memory"], ["6", "swarm"]] as const)(
+  it.each([["1", "wall"], ["2", "memory"], ["3", "swarm"]] as const)(
     "M1 preserved shortcut %s reaches %s", (key, view) => {
       const wall = mounted(); wall.host.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
       expect(wall.host.querySelector(".app")?.getAttribute("data-view")).toBe(view);
