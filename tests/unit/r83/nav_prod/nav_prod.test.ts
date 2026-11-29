@@ -146,9 +146,9 @@ describe("R83 primary tablist", () => {
     expect(host.querySelector(".app")?.getAttribute("data-view")).toBe("agenda");
   });
 
-  it("Narration and Models stay reachable", () => {
+  it("Models stays reachable and Narration is removed (R87)", () => {
     const { host } = mountWallVM();
-    expect(host.querySelector(".nav-narration-toggle")).not.toBeNull();
+    expect(host.querySelector(".nav-narration-toggle")).toBeNull();
     expect(host.querySelector('button[aria-controls="model-sheet"]')).not.toBeNull();
   });
 });

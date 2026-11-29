@@ -65,9 +65,52 @@ service cloud.firestore {
         && request.resource.data.refusals is int && request.resource.data.refusals >= 0
         && request.resource.data.schema_rejects is int && request.resource.data.schema_rejects >= 0;
     }
+    function cloudRoomOk(room) {
+      return request.resource != null
+        && request.resource.data.keys().hasOnly(['room', 'floor', 'last_lamport', 'updated_at'])
+        && request.resource.data.keys().hasAll(['room', 'floor', 'last_lamport', 'updated_at'])
+        && request.resource.data.room == room
+        && request.resource.data.floor == 'PREFER_ON_DEVICE'
+        && request.resource.data.last_lamport is int
+        && request.resource.data.last_lamport >= 0
+        && request.resource.data.updated_at is number;
+    }
+    function cloudEventOk(room, eid) {
+      return request.resource != null
+        && request.resource.data.keys().hasOnly(['id', 'lamport', 'ts', 'room', 'agent', 'act', 'text', 're', 'to', 'evidence_count', 'plan', 'step', 'op'])
+        && request.resource.data.keys().hasAll(['id', 'lamport', 'ts', 'room', 'agent', 'act', 'text'])
+        && request.resource.data.id == eid
+        && request.resource.data.room == room
+        && request.resource.data.lamport is int
+        && request.resource.data.lamport >= 0
+        && request.resource.data.ts is number
+        && request.resource.data.agent is string
+        && request.resource.data.agent.size() >= 1
+        && request.resource.data.agent.size() <= 128
+        && request.resource.data.act in ['open', 'plan', 'step', 'question', 'answer', 'handoff', 'ack', 'heartbeat', 'verdict', 'close', 'op']
+        && request.resource.data.text is string
+        && request.resource.data.text.size() <= 4000
+        && (!('re' in request.resource.data)
+            || (request.resource.data.re is string && request.resource.data.re.size() <= 64))
+        && (!('to' in request.resource.data)
+            || (request.resource.data.to is string && request.resource.data.to.size() <= 64))
+        && (!('evidence_count' in request.resource.data)
+            || (request.resource.data.evidence_count is int
+                && request.resource.data.evidence_count >= 0
+                && request.resource.data.evidence_count <= 1000))
+        && (!('plan' in request.resource.data) || (request.resource.data.plan is map))
+        && (!('step' in request.resource.data) || (request.resource.data.step is map))
+        && (!('op' in request.resource.data) || (request.resource.data.op is map));
+    }
+    function shareExists(s) { return exists(/databases/$(database)/documents/shares/$(s)); }
+    function shareData(s) { return get(/databases/$(database)/documents/shares/$(s)).data; }
+    function isShareOwner(s) { return signedIn() && shareExists(s) && shareData(s).owner_uid == request.auth.uid; }
     match /workspaces/{w} {
-      allow read: if isMember(w);
+      // A user may probe their own personal workspace (id == uid) before it exists, so the
+      // first-run bootstrap can read-then-create; every other read needs membership.
+      allow read: if (signedIn() && w == request.auth.uid) || isMember(w);
       allow create: if signedIn()
+        && w == request.auth.uid
         && request.resource != null
         && request.resource.data.keys().hasOnly(['name', 'members'])
         && request.resource.data.keys().hasAll(['name', 'members'])
@@ -106,6 +149,48 @@ service cloud.firestore {
         && request.resource != null
         && request.resource.data.keys().hasOnly(['spec'])
         && request.resource.data.keys().hasAll(['spec']);
+    }
+    match /workspaces/{w}/rooms/{room} {
+      allow read: if isMember(w);
+      allow create, update: if canEdit(w) && cloudRoomOk(room);
+      allow delete: if isOwner(w);
+      match /events/{eid} {
+        allow read: if isMember(w);
+        allow create: if canEdit(w) && cloudEventOk(room, eid);
+        allow update: if canEdit(w) && cloudEventOk(room, eid)
+          && resource != null
+          && request.resource.data == resource.data;
+        allow delete: if isOwner(w);
+      }
+    }
+    match /shares/{s} {
+      // The share id is the capability: a holder may get it, nobody may enumerate shares.
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if signedIn()
+        && s.size() == 20
+        && request.resource != null
+        && request.resource.data.keys().hasOnly(['owner_uid', 'room', 'created_at', 'revoked'])
+        && request.resource.data.keys().hasAll(['owner_uid', 'room', 'created_at', 'revoked'])
+        && request.resource.data.owner_uid == request.auth.uid
+        && request.resource.data.room is string
+        && request.resource.data.created_at is number
+        && request.resource.data.revoked == false;
+      allow update: if signedIn()
+        && resource != null
+        && resource.data.owner_uid == request.auth.uid
+        && request.resource != null
+        && request.resource.data.keys().hasOnly(['owner_uid', 'room', 'created_at', 'revoked'])
+        && request.resource.data.keys().hasAll(['owner_uid', 'room', 'created_at', 'revoked'])
+        && request.resource.data.revoked is bool
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['revoked']);
+      match /events/{eid} {
+        allow read: if signedIn() && shareExists(s) && shareData(s).revoked == false;
+        allow create: if isShareOwner(s) && cloudEventOk(shareData(s).room, eid);
+        allow update: if isShareOwner(s) && cloudEventOk(shareData(s).room, eid)
+          && resource != null
+          && request.resource.data == resource.data;
+      }
     }
   }
 }

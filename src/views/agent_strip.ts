@@ -1,4 +1,5 @@
 import type { SwarmAgentVM, SwarmViewModel } from "../app/swarm_vm";
+import type { RoomSource } from "../cloud/types";
 
 const ACTIVITY_LABEL: Readonly<Record<SwarmAgentVM["activity"], string>> = {
   working: "Working", unknown: "Liveness unknown", waiting: "Waiting", blocked: "Blocked",
@@ -97,13 +98,28 @@ export function renderAgentChip(doc: Document, agent: SwarmAgentVM | undefined, 
   return chip;
 }
 
+function emptyText(roomSource?: RoomSource): string {
+  if (roomSource?.kind === "none") {
+    if (roomSource.reason === "no_extension_signed_out") {
+      return "Sign in with Google to see your cloud rooms, or connect this computer.";
+    }
+    if (roomSource.reason === "no_extension_no_rooms") {
+      return "Run a harness with TaskLight connected on your computer to publish a room.";
+    }
+    return "Connecting to your rooms…";
+  }
+  if (roomSource?.kind === "cloud") return "No agents in your cloud rooms yet";
+  if (roomSource?.kind === "share") return "No agents in this shared room";
+  return "Connect your harness and assign work";
+}
+
 /** Render only the supplied selected-room snapshot; navigation stays wall-owned. */
-export function renderAgentStrip(doc: Document, vm: SwarmViewModel): HTMLElement {
+export function renderAgentStrip(doc: Document, vm: SwarmViewModel, roomSource?: RoomSource): HTMLElement {
   const root = element(doc, "section", "agent-strip");
   root.setAttribute("aria-label", "Agents");
   const header = element(doc, "header", "agent-strip-header");
   header.append(element(doc, "h2", "agent-strip-title", "Agents"));
-  const showAll = element(doc, "button", "nav-item agent-strip-all", "Show all in Swarm");
+  const showAll = element(doc, "button", "nav-item agent-strip-all", "Open Agents");
   showAll.type = "button";
   showAll.dataset.nav = "swarm";
   header.append(showAll);
@@ -146,7 +162,7 @@ export function renderAgentStrip(doc: Document, vm: SwarmViewModel): HTMLElement
     root.append(group);
   }
   if (vm.agents.length === 0) {
-    root.append(element(doc, "p", "agent-strip-empty", "Connect your harness and assign work"));
+    root.append(element(doc, "p", "agent-strip-empty", emptyText(roomSource)));
   }
   return root;
 }

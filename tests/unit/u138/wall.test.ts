@@ -226,7 +226,7 @@ describe("U138 A2 / M2-M4 Wall agents and dependency identity", () => {
   it("M2 legacy direct mount without swarm keeps its signature and fabricates no model", () => {
     const vm = wallVM(), host = document.createElement("div"); document.body.append(host);
     const handle = mountWall(host, vm); cleanup.push(() => handle.destroy());
-    expect(taskCard(host, "T01")).toBeDefined(); expect(text(host)).not.toContain("Show all in Swarm");
+    expect(taskCard(host, "T01")).toBeDefined(); expect(text(host)).not.toContain("Open Agents");
     expect(vm.swarm).toBeUndefined();
   });
 });
@@ -238,7 +238,7 @@ describe("U138 A3 / M2 M5 strip, rooms and expiry", () => {
     expect(vm.agents.length).toBeGreaterThan(5); expect(shown.length).toBeGreaterThan(0); expect(shown.length).toBeLessThanOrEqual(5);
     const plan = h.wallHost.querySelector('[aria-label="Plan"]')!;
     expect(section.compareDocumentPosition(plan) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
-    const action = control(section, "Show all in Swarm"); expect(action.tabIndex).toBeGreaterThanOrEqual(0); activate(action);
+    const action = control(section, "Open Agents"); expect(action.tabIndex).toBeGreaterThanOrEqual(0); activate(action);
     expect(selected(h.wallHost)).toBe("swarm"); const root = swarmRoot(h.wallHost);
     for (const a of vm.agents) expect(visibleText(root)).toContain(a.agent);
     expect(h.post).not.toHaveBeenCalled(); expect(h.wall.selection()).toBeNull();
@@ -269,10 +269,10 @@ describe("U138 A3 / M2 M5 strip, rooms and expiry", () => {
     expect(content.indexOf("a-failed")).toBeLessThan(content.indexOf("z-working"));
     expect(content.indexOf("z-working")).toBeLessThan(content.indexOf("missing-group"));
   });
-  it("M5 empty membership gives harness guidance and keeps Show all in Swarm available", () => {
+  it("M5 empty membership gives harness guidance and keeps Open Agents available", () => {
     const root = mountVM(wallVM(projection(), viewModel([]))), section = strip(root);
     expect(visibleText(section)).toMatch(/harness/i); expect(visibleText(section)).toMatch(/connect|assign/i);
-    expect(control(section, "Show all in Swarm").tabIndex).toBeGreaterThanOrEqual(0);
+    expect(control(section, "Open Agents").tabIndex).toBeGreaterThanOrEqual(0);
     expect(visibleText(section)).not.toContain("Working");
   });
   it.each(["wall", "swarm"])("A3 expiry updates %s at the admitted deadline without ingestion or writes", async initialView => {

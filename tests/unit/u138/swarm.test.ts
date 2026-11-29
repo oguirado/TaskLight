@@ -108,14 +108,12 @@ describe("U138 A2 A3 / M6 dense Swarm and keyboard disclosures", () => {
     expect(groupOrder(root, rows.map(a => a.agent))).toEqual(["literal-group", "needs-you", "failed", "blocked", "unknown", "waiting-a", "waiting-b", "working", "finished", "missing-group"]);
     expect([...root.querySelectorAll("h3")].filter(el => text(el) === "Ungrouped (1)")).toHaveLength(2);
   });
-  it("M6 optional narrator node is retained once in its labelled slot", () => {
+  it("M6 narrator slot is removed: a supplied narrator node is not mounted (R87)", () => {
     const narrator = document.createElement("p"); narrator.textContent = "Supplied narrator";
     const render: (doc: Document, vm: SwarmViewModel, options?: { narrator?: HTMLElement }) => HTMLElement = renderSwarmView;
     const root = render(document, freeze(viewModel()), { narrator }); document.body.append(root);
-    expect(root.contains(narrator)).toBe(true); expect(root.querySelectorAll("p")).toContain(narrator);
-    const label = narrator.closest<HTMLElement>("[aria-label],[aria-labelledby]");
-    expect(label).not.toBeNull(); expect(accessibleName(label!)).toMatch(/narrator/i);
-    expect([...root.querySelectorAll("p")].filter(p => p === narrator)).toHaveLength(1);
+    expect(root.contains(narrator)).toBe(false);
+    expect(root.querySelector(".swarm-narrator")).toBeNull();
   });
   it("M6 omitted narrator supplies no fabricated narration", () => {
     const render: (doc: Document, vm: SwarmViewModel, options?: { narrator?: HTMLElement }) => HTMLElement = renderSwarmView;

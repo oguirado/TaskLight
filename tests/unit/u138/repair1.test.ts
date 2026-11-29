@@ -48,7 +48,7 @@ function fixture() {
 function expectWallWithoutAgents(root: HTMLElement): void {
   expect(selected(root)).toBe("wall");
   expect(taskCard(root, "T02").querySelector(".status-icon")).not.toBeNull();
-  expect(visibleText(root)).not.toContain("Show all in Swarm");
+  expect(visibleText(root)).not.toContain("Open Agents");
   expect(visibleText(taskCard(root, "T02"))).not.toContain("Harness A");
 }
 

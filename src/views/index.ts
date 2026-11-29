@@ -28,10 +28,10 @@ import {
   renderPhaseTaskCards,
 } from "./plan";
 import { renderMemoryView } from "./memory";
-import { describeSyncFeedback, renderSwarmView } from "./swarm";
+import { renderSwarmView } from "./swarm";
 import type { AgentBoardViewModel } from "./swarm";
-import { renderNarrator } from "./narrator";
 import { renderAgentStrip } from "./agent_strip";
+import type { RoomSource } from "../cloud/types";
 
 // Local mount contracts leave the shared legacy store/view contracts intact.
 export type WallViewId = ViewId | "swarm";
@@ -350,7 +350,6 @@ export function mountWall(host: HTMLElement, vm: WallMountVM, handlers?: WallMou
   let wsHelpReturn: "new" | "guidance" = "new";
   let messagesOpen = false;
   let navigationOpen = false;
-  let narrationOpen = false;
   const boardExpansions = new Map<string, Set<string>>();
   let messageTaskId: string | undefined;
   let selectedPhase: string | null = null;
@@ -461,7 +460,6 @@ export function mountWall(host: HTMLElement, vm: WallMountVM, handlers?: WallMou
     | { kind: "workspace-help"; control: "new" | "guidance" | "heading" | "close" }
     | { kind: "swarm"; scope: string; identity: SwarmTaskIdentity; control: "metadata" | "task" | "detail" | "close" }
     | { kind: "board"; scope: string; id: string }
-    | { kind: "narration" }
     | { kind: "task-title"; scope: string; view: string; taskVmId: string }
     | { kind: "phase-reset"; phaseId: string | null }
     | { kind: "phase"; phaseId: string }
@@ -484,7 +482,6 @@ export function mountWall(host: HTMLElement, vm: WallMountVM, handlers?: WallMou
       if (elc.matches('.view[role="tabpanel"]')) return { kind: "view-panel", id: elc.id };
       if (elc.matches("button[data-wsid]")) return { kind: "workspace", id: elc.getAttribute("data-wsid") ?? "" };
       if (elc.matches(".swarm-lane, .swarm-task-bubble")) return { kind: "board", scope: swarmScope, id: elc.id };
-      if (elc.matches(".nav-narration-toggle")) return { kind: "narration" };
       if (elc.matches(".swarm-metadata-toggle, .swarm-task-open")) {
         const identity = swarmIdentity(elc);
         if (identity) return { kind: "swarm", scope: swarmScope, identity,
@@ -532,8 +529,6 @@ export function mountWall(host: HTMLElement, vm: WallMountVM, handlers?: WallMou
         if (descriptor.scope !== swarmScope) return;
         target = [...host.querySelectorAll<HTMLElement>(".swarm-lane, .swarm-task-bubble")]
           .find(node => node.id === descriptor.id) ?? null;
-      } else if (descriptor.kind === "narration") {
-        target = host.querySelector(".nav-narration-toggle");
       } else if (descriptor.kind === "swarm") {
         if (descriptor.scope !== swarmScope) return;
         const trigger = swarmTask(host, descriptor.identity);
@@ -673,11 +668,6 @@ export function mountWall(host: HTMLElement, vm: WallMountVM, handlers?: WallMou
     if (!btn || !host.contains(btn)) return;
     if (btn === navigationToggle) {
       setNavigationOpen(!navigationOpen);
-      return;
-    }
-    if (btn.classList.contains("nav-narration-toggle")) {
-      narrationOpen = !narrationOpen;
-      render(currentVm);
       return;
     }
     if (btn.classList.contains("nav-item")) {
@@ -828,6 +818,13 @@ export function mountWall(host: HTMLElement, vm: WallMountVM, handlers?: WallMou
     disposeSwarm(previousSwarm);
     const input = (rawVm && typeof rawVm === "object" ? rawVm : {}) as Partial<WallMountVM>;
     const workspaces: WorkspaceVM[] = Array.isArray(input.workspaces) ? (input.workspaces as WorkspaceVM[]) : [];
+    const rawSource = (input as { roomSource?: unknown }).roomSource;
+    const roomSource: RoomSource | undefined = rawSource !== null && typeof rawSource === "object"
+      && ((rawSource as { kind?: unknown }).kind === "extension"
+        || (rawSource as { kind?: unknown }).kind === "cloud"
+        || (rawSource as { kind?: unknown }).kind === "share"
+        || (rawSource as { kind?: unknown }).kind === "none")
+      ? (rawSource as RoomSource) : undefined;
     const tasks: TaskVM[] = Array.isArray(input.tasks) ? (input.tasks as TaskVM[]) : [];
     const agenda: AgendaGroupVM[] = Array.isArray(input.agenda) ? (input.agenda as AgendaGroupVM[]) : [];
     const archive: ArchivedVM[] = Array.isArray(input.archive) ? (input.archive as ArchivedVM[]) : [];
@@ -922,28 +919,6 @@ export function mountWall(host: HTMLElement, vm: WallMountVM, handlers?: WallMou
       tablist.append(b);
     }
     navigation.append(nav);
-    const narration = el(doc, "div", "nav-narration");
-    const narrationTrigger = el(doc, "button", "nav-narration-toggle", "Narration");
-    narrationTrigger.type = "button";
-    narrationTrigger.setAttribute("aria-expanded", String(narrationOpen));
-    const narrationPanel = el(doc, "div", "nav-narration-panel");
-    narrationPanel.id = `${instanceId}-narration`;
-    narrationPanel.hidden = !narrationOpen;
-    narrationTrigger.setAttribute("aria-controls", narrationPanel.id);
-    const showNarration = (): void => {
-      const rawSync = input.swarm?.sync_error;
-      const voice = rawSync === undefined ? undefined : describeSyncFeedback(rawSync);
-      const narrationText = voice?.kind === "error"
-        ? `Can't read this workspace: ${voice.message}`
-        : voice?.kind === "progress"
-          ? voice.message
-          : input.swarm?.agents.map(agent => `${agent.agent}: ${("state" in agent ? agent.state : agent.activity)}.`).join(" ")
-            || "No agents in this room";
-      narrationPanel.replaceChildren(renderNarrator(doc, { kind: "rules", source: null, text: narrationText }, () => render(currentVm)));
-    };
-    if (narrationOpen) showNarration();
-    narration.append(narrationTrigger, narrationPanel);
-    navigation.append(narration);
     const keyboardHelp = el(doc, "p", "keyboard-help",
       "Keyboard: use arrow keys to move between primary views (one Tab stop). Tab moves between regions and their controls.");
     keyboardHelp.id = `${instanceId}-keyboard-help`;
@@ -991,6 +966,10 @@ export function mountWall(host: HTMLElement, vm: WallMountVM, handlers?: WallMou
     meta.setAttribute("aria-label", `${runningAll} tasks running across workspaces`);
     heading.appendChild(meta);
     rail.appendChild(heading);
+    const sourceLabel = roomSource?.kind === "extension" ? "Live from this computer"
+      : roomSource?.kind === "cloud" ? "From your cloud rooms"
+        : roomSource?.kind === "share" ? "Shared room (read-only)" : null;
+    if (sourceLabel !== null) rail.appendChild(el(doc, "p", "workspaces-source", sourceLabel));
 
     const wsList = el(doc, "ul", "workspaces");
     wsList.setAttribute("aria-label", "Workspaces");
@@ -1034,7 +1013,16 @@ export function mountWall(host: HTMLElement, vm: WallMountVM, handlers?: WallMou
       li.appendChild(b);
       wsList.appendChild(li);
     }
-    rail.appendChild(wsList);
+    if (workspaces.length === 0 && roomSource?.kind === "none") {
+      const emptyText = roomSource.reason === "no_extension_signed_out"
+        ? "No rooms here yet. Sign in with Google to see your cloud rooms, or connect this computer."
+        : roomSource.reason === "no_extension_no_rooms"
+          ? "Signed in, no cloud rooms yet. Run a harness with TaskLight connected on your computer to publish one."
+          : "Connecting to your rooms…";
+      rail.appendChild(el(doc, "p", "workspaces-empty", emptyText));
+    } else {
+      rail.appendChild(wsList);
+    }
 
     const wsNew = el(doc, "button", "ws-new");
     wsNew.setAttribute("type", "button");
@@ -1042,7 +1030,9 @@ export function mountWall(host: HTMLElement, vm: WallMountVM, handlers?: WallMou
     nIcon.setAttribute("aria-hidden", "true");
     wsNew.appendChild(nIcon);
     wsNew.appendChild(el(doc, "span", undefined, "New workspace"));
-    rail.appendChild(wsNew);
+    // R87 W_SHAREVIEW: a public share is read-only; creating a workspace
+    // changes local state, so the control is not offered there.
+    if (roomSource?.kind !== "share") rail.appendChild(wsNew);
 
     const helpMount = el(doc, "div", "workspace-help-panel");
     helpMount.id = `${instanceId}-workspace-help`;
@@ -1295,7 +1285,20 @@ export function mountWall(host: HTMLElement, vm: WallMountVM, handlers?: WallMou
     // announced through the persistent region, never through remounted notices.
     let guidance = input.workspaceGuidance;
     try { guidance ??= currentHandlers?.workspaceGuidance?.(); } catch { /* Optional observation is unavailable. */ }
-    if (guidance && guidance.room === workspaceId) {
+    // R87 W_SHAREVIEW: in share/cloud modes the local bridge is irrelevant,
+    // so the guidance block collapses to one calm source line.
+    const calmSourceLine = roomSource?.kind === "share" ? "Shared room · read-only · updates live"
+      : roomSource?.kind === "cloud" ? "From your cloud rooms · updates live" : null;
+    if (guidance && guidance.room === workspaceId && calmSourceLine !== null) {
+      const section = el(doc, "section", "workspace-guidance");
+      section.setAttribute("aria-label", `Workspace guidance for ${guidance.room}`);
+      section.style.minWidth = "0";
+      section.style.overflowWrap = "anywhere";
+      const line = el(doc, "p", "room-source-status", calmSourceLine);
+      line.setAttribute("role", "status");
+      section.appendChild(line);
+      viewWrap.appendChild(section);
+    } else if (guidance && guidance.room === workspaceId) {
       const section = el(doc, "section", "workspace-guidance");
       section.setAttribute("aria-label", `Workspace guidance for ${guidance.room}`);
       section.style.minWidth = "0";
@@ -1341,7 +1344,7 @@ export function mountWall(host: HTMLElement, vm: WallMountVM, handlers?: WallMou
 
     // ---- view content ----
     if (view === "wall" && input.swarm !== undefined) {
-      viewWrap.appendChild(renderAgentStrip(doc, input.swarm));
+      viewWrap.appendChild(renderAgentStrip(doc, input.swarm, roomSource));
     }
     if (view === "swarm") {
       const swarmView = renderSwarmView(doc, input.swarm ?? { room: workspaceId, agents: [], progress: null,
@@ -1723,7 +1726,9 @@ export function mountWall(host: HTMLElement, vm: WallMountVM, handlers?: WallMou
       const guidanceCopy = guidance?.room === workspaceId ? JSON.stringify(guidance) : "";
       if (guidanceCopy !== lastGuidanceCopy) {
         lastGuidanceCopy = guidanceCopy;
-        if (guidance && guidance.room === workspaceId) transitions.push([
+        if (guidance && guidance.room === workspaceId && calmSourceLine !== null) {
+          transitions.push(`Workspace ${guidance.room}. ${calmSourceLine}`);
+        } else if (guidance && guidance.room === workspaceId) transitions.push([
           `Workspace ${guidance.room}`, guidance.connected ? "Bridge connected" : "",
           guidance.heading, guidance.action, guidance.saved ? "Saved progress; connection unavailable" : "",
           guidance.error, ...guidance.notices.flatMap(item => [item.heading, item.action]),

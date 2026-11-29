@@ -108,7 +108,7 @@ export function chipHeader(root: ParentNode, id: string, owner: string, harness:
 
 /** Locate the labelled strip through its mandated action, without choosing its tag or label. */
 export function strip(root: HTMLElement): HTMLElement {
-  const action = control(root, "Show all in Swarm");
+  const action = control(root, "Open Agents");
   let at: HTMLElement | null = action.parentElement;
   while (at && at !== root) {
     if (visible(at) && (at.hasAttribute("aria-label") || at.hasAttribute("aria-labelledby"))) {
@@ -118,7 +118,7 @@ export function strip(root: HTMLElement): HTMLElement {
     }
     at = at.parentElement;
   }
-  throw new Error("A labelled agents strip must contain Show all in Swarm");
+  throw new Error("A labelled agents strip must contain Open Agents");
 }
 
 export function swarmRoot(root: ParentNode): HTMLElement {

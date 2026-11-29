@@ -271,10 +271,10 @@ describe("U149 agents strip and chip records", () => {
     },
   );
 
-  it("A12 Show all in Swarm remains a named operable navigation control", () => {
+  it("A12 Open Agents remains a named operable navigation control", () => {
     const root = mount(twelveAgents());
     const buttons = [...root.querySelectorAll<HTMLButtonElement>("button")]
-      .filter(button => text(button) === "Show all in Swarm");
+      .filter(button => text(button) === "Open Agents");
     expect(buttons).toHaveLength(1);
     expect(buttons[0]!.disabled).toBe(false);
     expect(buttons[0]!.tabIndex).toBeGreaterThanOrEqual(0);

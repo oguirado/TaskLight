@@ -8,10 +8,24 @@ const SIGN_IN_TIMEOUT_MS = 15_000;
 const GOOGLE_SIGN_IN_TIMEOUT_MS = 30_000;
 const DEVICE_MODEL_TIMEOUT_MS = 60_000;
 
+/** The attested Firebase app plus the current user, for hosts that need the app itself (R87 cloud rooms). */
+export interface BootAuthInfo {
+  app: unknown;
+  uid: string | null;
+  isAnonymous: boolean;
+}
+
+export interface BootOptions {
+  /** Called with the app as soon as it exists (uid still null), then on every identity change. */
+  onAuth?: (info: BootAuthInfo) => void;
+}
+
 interface BootCtx {
   hy: HybridPort | null;
   fb: FirebasePorts | null;
   auth: unknown;
+  app: unknown;
+  onAuth: ((info: BootAuthInfo) => void) | null;
   onState: ((s: HostState) => void) | null;
   appCheck: AppCheckKind | null;
   uid: string | null;
@@ -28,6 +42,8 @@ function freshCtx(): BootCtx {
     hy: null,
     fb: null,
     auth: null,
+    app: null,
+    onAuth: null,
     onState: null,
     appCheck: null,
     uid: null,
@@ -82,6 +98,16 @@ function pushState(c: BootCtx): void {
   if (c.onState === null) return;
   const s = stateOf(c);
   if (s !== null) c.onState(s);
+}
+
+/** Identity side-channel for hosts; a throwing listener must never break boot. */
+function pushAuth(c: BootCtx): void {
+  if (c.onAuth === null || c.app === null) return;
+  try {
+    c.onAuth({ app: c.app, uid: c.uid, isAnonymous: c.isAnonymous });
+  } catch {
+    /* host callback errors stay with the host */
+  }
 }
 
 /** Races a promise against a timeout; rejection carries a synthetic reason. */
@@ -160,12 +186,14 @@ export async function boot(
   fb: FirebasePorts,
   hy: HybridPort,
   onState: (s: HostState) => void,
+  opts?: BootOptions,
 ): Promise<HostState> {
   const myGen = ++generation;
   const my = freshCtx();
   my.hy = hy;
   my.fb = fb;
   my.onState = onState;
+  my.onAuth = opts?.onAuth ?? null;
   ctx = my;
   const isCurrent = (): boolean => generation === myGen && ctx === my;
   onState({ kind: "booting" });
@@ -221,6 +249,9 @@ export async function boot(
     return emitBlocked(onState, "APPCHECK_INIT_FAILED");
   }
   my.appCheck = appCheckKind;
+  my.app = app;
+  // The app exists before any user does; share readers can already use it.
+  pushAuth(my);
 
   // Auth: reuse an existing user, else anonymous once. Failure -> degraded, AI still created.
   let auth: unknown;
@@ -261,6 +292,7 @@ export async function boot(
       // factory throwing still leaves the degraded state; boot must not reject.
     }
     const s: HostState = { kind: "degraded", reason: "AUTH_FAILED", appCheck: appCheckKind, deviceModel: "idle" };
+    pushAuth(my);
     onState(s);
     return s;
   }
@@ -285,6 +317,7 @@ export async function boot(
     appCheck: appCheckKind,
     deviceModel: "idle",
   };
+  pushAuth(my);
   onState(ready);
   return ready;
 }
@@ -377,6 +410,7 @@ export async function onGoogleSignIn(trusted: boolean): Promise<void> {
     my.uid = res.uid;
     my.isAnonymous = false;
     my.degraded = false;
+    pushAuth(my);
     pushState(my);
   } catch {
     /* google failure stays anonymous; never rejects the caller */

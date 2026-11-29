@@ -17,6 +17,7 @@ import type { DriftReviewer } from "./agent_drift";
 import type { Clock, WallPortState } from "./types";
 import type { PlanProjectionResult } from "./agent_store";
 import type { PlanTask } from "../plan/types";
+import type { RoomSource } from "../cloud/types";
 
 export interface WorkspaceStatus {
   link: WallPortState | null;
@@ -45,6 +46,8 @@ interface AgentWallBaseDeps {
   planVerdicts?: ReadonlyMap<string, DriftVerdict> | (() => ReadonlyMap<string, DriftVerdict>);
   planBriefs?: ReadonlyMap<string, { text: string; source: string }> | (() => ReadonlyMap<string, { text: string; source: string }>);
   templateMemorySections?: (templateId: string) => readonly TemplateMemorySectionMeta[] | undefined;
+  /** Where the sidebar rooms come from; a function is re-read on every render. */
+  roomSource?: RoomSource | (() => RoomSource | undefined);
 }
 /** The Models integration is optional for standalone and legacy hosts. */
 export type AgentWallDeps = AgentWallBaseDeps | (AgentWallBaseDeps & {
@@ -611,8 +614,15 @@ export function startAgentWall(d: AgentWallDeps): AgentWall {
     }
     const availability = readPort(() => d.modelAvailability?.(workspace), value => typeof value === "string")
       ?? "Models unavailable";
+    const roomSource = readPort(() => typeof d.roomSource === "function" ? d.roomSource() : d.roomSource,
+      value => value === undefined || (value !== null && typeof value === "object"
+        && ["extension", "cloud", "share", "none"].includes((value as { kind?: unknown }).kind as string)));
+    // R87: in a room that has plan tasks, an agent without its own contract would render a
+    // "(no plan yet)" card with zero steps; it already shows as a plan task or in the Agents strip.
+    baseVm.tasks = dropPhantomAgentCards(baseVm.tasks);
     const wallVm: WallMountVM = { ...baseVm, workspaces, view: currentView, workspace,
-      archiveScope: currentArchiveScope, availability };
+      archiveScope: currentArchiveScope, availability,
+      ...(roomSource === undefined ? {} : { roomSource }) };
     if (baseVm.workspace !== workspace) {
       delete wallVm.plan;
       delete wallVm.memory;
@@ -1082,4 +1092,10 @@ export function startAgentWall(d: AgentWallDeps): AgentWall {
       return () => { selectionListeners.delete(listener); };
     },
   };
+}
+
+/** R87: drop zero-step per-agent fallback cards ("(no plan yet)") in rooms that have plan tasks. */
+export function dropPhantomAgentCards<T extends { id: string; workspace: string; steps: readonly unknown[] }>(tasks: readonly T[]): T[] {
+  const plannedRooms = new Set(tasks.filter(task => !task.id.startsWith("agent:")).map(task => task.workspace));
+  return tasks.filter(task => !(task.id.startsWith("agent:") && task.steps.length === 0 && plannedRooms.has(task.workspace)));
 }

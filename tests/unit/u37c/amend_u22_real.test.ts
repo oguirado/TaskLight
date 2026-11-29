@@ -90,11 +90,16 @@ describe("real config + extension id configured", () => {
 });
 
 describe("real config, NO extension id", () => {
-  it("boot is unchanged and the agent wall is not started", async () => {
+  // R87 W_WIRE: a browser without the extension still paints rooms from the
+  // cloud, so the wall now starts with a read-only stub link instead of not
+  // starting at all; no extension link is created and boot is unchanged.
+  it("boot is unchanged, no agent link is created, and the wall starts for cloud rooms", async () => {
     await loadMain("");
     await vi.waitFor(() => { expect(textOf()).toMatch(/ready/i); }, { timeout: 4000 });
     expect(H.initializeApp).toHaveBeenCalledTimes(1);
-    expect(H.startAgentWall).not.toHaveBeenCalled();
     expect(H.createAgentLink).not.toHaveBeenCalled();
+    await vi.waitFor(() => { expect(H.startAgentWall).toHaveBeenCalledTimes(1); });
+    const a = H.startAgentWall.mock.calls[0]![0] as { link: { post(r: unknown): Promise<unknown> } };
+    await expect(a.link.post({ room: "demo", text: "x" })).resolves.toEqual({ ok: false, code: "read_only" });
   });
 });

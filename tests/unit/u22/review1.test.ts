@@ -125,7 +125,10 @@ describe("R1-2 controls invoke the handlers", () => {
     await vi.waitFor(() => { expect(textOf()).toMatch(/ready/i); }, { timeout: 4000 });
     const root = document.getElementById("wall")!;
     const g = controls(root).find((e) => /google/i.test(label(e)));
-    const d = controls(root).find((e) => !/google/i.test(label(e)) && /device|model|download|on-device/i.test(label(e)));
+    // R87: the wall now also renders without the extension and has its own
+    // Models button, so prefer the boot control's own "download" wording.
+    const d = controls(root).find((e) => /download/i.test(label(e)))
+      ?? controls(root).find((e) => !/google/i.test(label(e)) && /device|model|download|on-device/i.test(label(e)));
     expect(g, "Google sign-in control").toBeDefined();
     expect(d, "device-model control").toBeDefined();
     g!.click();

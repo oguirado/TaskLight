@@ -171,14 +171,8 @@ function renderDetail(doc: Document, agent: SwarmAgentVM, task: PlanTask, tasks:
   return detail;
 }
 
-type SwarmRenderOptions = { narrator?: HTMLElement };
-
-/**
- * Build an observational snapshot with local read-only task inspection.
- * Optional third argument: { narrator?: HTMLElement }. Keep the admitted
- * two-argument function type for callers that inspect its exact parameters.
- */
-function renderLegacySwarmView(doc: Document, vm: SwarmViewModel, options: SwarmRenderOptions = {}): HTMLElement {
+/** Build an observational snapshot with local read-only task inspection. */
+function renderLegacySwarmView(doc: Document, vm: SwarmViewModel): HTMLElement {
   const root = element(doc, "section", "swarm-view");
   root.setAttribute("aria-label", "Swarm");
   root.tabIndex = -1;
@@ -199,13 +193,6 @@ function renderLegacySwarmView(doc: Document, vm: SwarmViewModel, options: Swarm
     meter.textContent = `${vm.progress.progress_pct}%`;
     progress.append(meter);
     root.append(progress);
-  }
-
-  if (options.narrator) {
-    const narrator = element(doc, "section", "swarm-narrator");
-    narrator.setAttribute("aria-label", "Swarm narrator");
-    narrator.append(options.narrator);
-    root.append(narrator);
   }
 
   let openDetail: HTMLElement | null = null;
@@ -444,10 +431,9 @@ function renderTaskBubble(doc: Document, room: string, task: PlanTask): HTMLElem
 /** The inventory is already ordered; parent links only determine DOM containment. */
 export function renderSwarmView(doc: Document, vm: SwarmViewModel): HTMLElement {
   const snapshot = vm as AgentBoardViewModel;
-  const options = (arguments[2] as SwarmRenderOptions | undefined) ?? {};
   // Existing integrations may still supply the older display-only snapshot.
   if ((vm.agents.some(agent => !("state" in agent)) || vm.agents.length === 0 && snapshot.totals === undefined) && snapshot.sync_error === undefined) {
-    return renderLegacySwarmView(doc, vm, options);
+    return renderLegacySwarmView(doc, vm);
   }
   const root = element(doc, "section", "swarm-view swarm-board");
   root.setAttribute("aria-label", "Agents");
@@ -609,12 +595,6 @@ export function renderSwarmView(doc: Document, vm: SwarmViewModel): HTMLElement 
     unassigned.append(element(doc, "h3", "swarm-section-title", "Unassigned work"));
     for (const task of unassignedTasks) unassigned.append(renderTaskBubble(doc, vm.room, task));
     lanes.append(unassigned);
-  }
-  if (options.narrator) {
-    const narrator = element(doc, "section", "swarm-narrator");
-    narrator.setAttribute("aria-label", "Swarm narrator");
-    narrator.append(options.narrator);
-    root.append(narrator);
   }
   return root;
 }

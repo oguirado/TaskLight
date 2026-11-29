@@ -78,6 +78,7 @@ a {
   display: grid;
   grid-template-columns: var(--rail-w) minmax(0, 1fr);
   min-height: 100vh;
+  min-height: 100dvh;
 }
 .main {
   min-width: 0;
@@ -90,7 +91,10 @@ a {
 .rail {
   position: sticky;
   top: 0;
+  align-self: start;
   height: 100vh;
+  height: 100dvh;
+  max-height: 100dvh;
   display: flex;
   flex-direction: column;
   gap: var(--sp-2);
@@ -1205,6 +1209,7 @@ button.step-row:active {
   .rail {
     position: static;
     height: auto;
+    max-height: none;
     padding: var(--sp-3) var(--sp-4);
     border-right: 0;
     border-bottom: 1px solid var(--c-line);
@@ -1468,4 +1473,93 @@ button.step-row:active {
   line-height: var(--lh-body);
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+/* R87 W_SHAREVIEW: the share banner is a slim bar in normal flow above the
+   wall grid, so it never overlaps the rail. Colours come only from tokens,
+   which carry both light and dark themes. */
+.share-banner {
+  display: block;
+  width: 100%;
+  padding: var(--sp-2) var(--sp-4);
+  background: var(--c-primary-tint);
+  color: var(--c-select-ink);
+  border-bottom: 1px solid var(--c-primary-line);
+  font-size: var(--fs-1);
+  font-weight: var(--fw-medium);
+  line-height: var(--lh-snug);
+  text-align: center;
+}
+
+/* The share panel lives at the end of the scrolling rail; keep it unsquashed
+   so it stays fully reachable inside the rail's own scroll area. */
+.share-panel-host {
+  flex: 0 0 auto;
+  min-width: 0;
+}
+.share-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-3) var(--sp-2) 0;
+  border-top: 1px solid var(--c-line);
+}
+.share-panel-title {
+  font-size: var(--fs-2);
+  font-weight: var(--fw-medium);
+  color: var(--c-text-1);
+}
+.share-panel-note,
+.share-panel-empty {
+  color: var(--c-text-3);
+  font-size: var(--fs-0);
+  line-height: var(--lh-snug);
+}
+.share-panel-error {
+  color: var(--c-st-blocked);
+  font-size: var(--fs-0);
+  line-height: var(--lh-snug);
+}
+.share-panel-link {
+  width: 100%;
+  min-width: 0;
+  padding: var(--sp-2);
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-2);
+  background: var(--c-surface-2);
+  color: var(--c-text-2);
+  font-size: var(--fs-0);
+}
+.share-panel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.share-panel-publish,
+.share-panel-copy,
+.share-panel-revoke {
+  min-height: 30px;
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-pill);
+  color: var(--c-text-2);
+  font-size: var(--fs-0);
+  font-weight: var(--fw-medium);
+}
+.share-panel-publish:hover,
+.share-panel-copy:hover,
+.share-panel-revoke:hover {
+  background: var(--c-hover);
+  color: var(--c-text-1);
+}
+.share-panel-publish:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* Calm source line replacing bridge guidance in share/cloud modes. */
+.room-source-status {
+  color: var(--c-text-3);
+  font-size: var(--fs-1);
+  line-height: var(--lh-snug);
 }

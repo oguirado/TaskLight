@@ -37,7 +37,7 @@ describe("V1 M1 default and secondary navigation", () => {
     expect(visibleText(wall.host)).toContain("z-lead");
   });
 
-  it("M1 More exposes Wall and Memory; Models and narration remain reachable (R78 V4)", () => {
+  it("M1 More exposes Wall and Memory; Models remains reachable, Narration removed (R87)", () => {
     const wall = mounted();
     // R83: no More wrapper; Wall, Memory, Agents are one visible tablist.
     expect(wall.host.querySelector(".nav-more-toggle")).toBeNull();
@@ -50,7 +50,7 @@ describe("V1 M1 default and secondary navigation", () => {
     }
     expect(control(wall.host, "Models"), "M1 Models remains reachable").toBeDefined();
     expect([...wall.host.querySelectorAll<HTMLElement>('button,summary,[role="button"],a[href]')]
-      .some(n => visible(n) && /narrat/i.test(name(n))), "M1 narration remains reachable").toBe(true);
+      .some(n => visible(n) && /narrat/i.test(name(n))), "M1 narration is removed").toBe(false);
     for (const [id, label] of [["wall", "Wall"], ["memory", "Memory"], ["swarm", "Agents"]] as const) {
       control(wall.host, label).click();
       expect(wall.host.querySelector(".app")?.getAttribute("data-view")).toBe(id);

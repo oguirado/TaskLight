@@ -9,6 +9,22 @@ import "../../styles/swarm.css";
 import "../../styles/model_selector.css";
 import "../../styles/agents.css";
 import { boot, onGoogleSignIn, onUserActivation } from "../../src/app/boot";
+import type { BootAuthInfo } from "../../src/app/boot";
+import { createRoomMirror } from "../../src/cloud/room_mirror";
+import { createRoomReader } from "../../src/cloud/room_reader";
+import type { FirestoreRoomPort, RoomFloor, RoomMirror, RoomReader, RoomSource } from "../../src/cloud/types";
+import {
+  createRoomIngestion,
+  generateShareId,
+  loadShareId,
+  saveShareId,
+  selectRoomSource,
+  shareIdFromSearch,
+  shouldStartReader,
+  HELLO_TIMEOUT_MS,
+} from "../../src/cloud/source_select";
+import type { ShareStorage } from "../../src/cloud/source_select";
+import { renderShareBanner, renderSharePanel } from "../../src/views/share_panel";
 import { createConnector } from "../../src/app/connector";
 import { createAgentLink } from "../../src/app/agent_link";
 import type { RoomGapFrame, RoomSyncErrorCode, RoomSyncedFrame } from "../../src/app/agent_link";
@@ -19,7 +35,7 @@ import { createDriftReviewer, driftPortFromFactory } from "../../src/app/agent_d
 import { createPlanWiring } from "../../src/app/plan_wiring";
 import type { PlanWiring, RoomPlanSnapshot } from "../../src/app/plan_wiring";
 import { getTemplateMemorySections, resolveStarterTemplate } from "../../src/app/starter_templates";
-import type { DriftVerdict } from "../../src/agents/types";
+import type { DriftVerdict, RoomEvent } from "../../src/agents/types";
 import { buildPlanSnapshots } from "../../src/app/plan_snapshots";
 import { createModelServices } from "../../src/app/model_services";
 import type { ModelServices } from "../../src/app/model_services";
@@ -74,6 +90,17 @@ const WIRE_REAL =
 
 const root = document.getElementById("wall");
 if (root === null) throw new Error("wall root missing");
+
+/* R87 cloud rooms: boot (bottom of file) reports the Firebase app + user here;
+ * the wall block below installs the handler that builds the mirror/reader. */
+const loadStartedAt = Date.now();
+const shareParam = shareIdFromSearch(window.location.search);
+const shareMode = shareParam !== null;
+let cloudUser: { uid: string; isAnonymous: boolean } | null = null;
+let onCloudAuth: (info: BootAuthInfo) => void = () => undefined;
+const safeShareStorage = (): ShareStorage | null => {
+  try { return window.localStorage; } catch { return null; }
+};
 
 // U52: the only global-timer site; every other timer flows through this clock.
 const wallClock: Clock = {
@@ -369,11 +396,15 @@ for (const origin of env.extensionOrigins) {
   }
 }
 
-if (extId !== null) {
+if (extId !== null || shareMode || WIRE_REAL) {
+  const shareBannerHost = document.createElement("div");
+  root.appendChild(shareBannerHost);
   const wallHost = document.createElement("div");
   const chatHost = document.createElement("div");
   root.appendChild(wallHost);
   root.appendChild(chatHost);
+  // Share links are read-only: no composer that could post to the room.
+  if (shareMode) chatHost.hidden = true;
   const store = createAgentStore({ templates: resolveStarterTemplate });
   const roomFloors = new Map<string, string>();
   roomFloorForModels = room => roomFloors.get(room);
@@ -575,7 +606,235 @@ if (extId !== null) {
     }
     return out;
   };
-  const link = createAgentLink({
+  /* ---- R87 cloud rooms: mirror (extension -> cloud), reader (cloud -> wall), shares ---- */
+  let cloudPort: FirestoreRoomPort | null = null;
+  let cloudPortPending = false;
+  let mirror: RoomMirror | null = null;
+  let reader: RoomReader | null = null;
+  let readerStartedFor: string | null = null;
+  let shareReaderStarted = false;
+  let readerLive = false;
+  let cloudRoomCount = 0;
+  let helloArrived = false;
+  let shareRoomName: string | null = null;
+  const activeShares = new Map<string, string>();
+  const linkStateKind = (): string | null => {
+    try { return link.state()?.kind ?? null; } catch { return null; }
+  };
+  const extensionConnectedNow = (): boolean => {
+    if (shareMode || extId === null || !helloArrived) return false;
+    const kind = linkStateKind();
+    return kind === "linked" || kind === "resyncing" || kind === null;
+  };
+  const currentRoomSource = (): RoomSource => selectRoomSource({
+    shareRoom: shareMode ? shareRoomName : null,
+    extensionConnected: extensionConnectedNow(),
+    readerLive,
+    cloudRoomCount,
+    user: cloudUser,
+    elapsedMs: Date.now() - loadStartedAt,
+  });
+  const renderShareBannerNow = (): void => {
+    if (!shareMode || shareRoomName === null) return;
+    shareBannerHost.replaceChildren(renderShareBanner(document, shareRoomName));
+  };
+  const stopReader = (): void => {
+    if (reader !== null && (readerStartedFor !== null || shareReaderStarted)) {
+      try { reader.stop(); } catch { /* reader teardown is best-effort */ }
+    }
+    readerStartedFor = null;
+    shareReaderStarted = false;
+    readerLive = false;
+  };
+  const ensureReader = (): RoomReader | null => {
+    if (reader !== null) return reader;
+    if (cloudPort === null) return null;
+    reader = createRoomReader({
+      port: cloudPort,
+      sink: {
+        onRooms: (rooms) => {
+          for (const r of rooms) {
+            helloRooms.add(r.room);
+            roomFloors.set(r.room, r.floor);
+          }
+          cloudRoomCount = rooms.length;
+          if (shareMode && rooms[0] !== undefined) {
+            shareRoomName = rooms[0].room;
+            renderShareBannerNow();
+          }
+          renderSheet();
+          refreshWall();
+        },
+        onEvent: (room, event) => {
+          ingestRoomEvent(room, "PREFER_ON_DEVICE", event, "cloud");
+        },
+        onState: (state) => {
+          readerLive = state.kind === "live";
+          if (state.kind === "live") cloudRoomCount = state.rooms.length;
+          refreshWall();
+        },
+      },
+    });
+    return reader;
+  };
+  const maybeStartReader = (): void => {
+    if (!WIRE_REAL || cloudPort === null) return;
+    if (shareMode) {
+      // Share reads need a signed-in (anonymous is enough) user: the rules deny reads before auth.
+      if (cloudUser === null) return;
+      if (!shareReaderStarted && shareParam !== null) {
+        const r = ensureReader();
+        if (r !== null) { shareReaderStarted = true; r.startShare(shareParam); }
+      }
+      return;
+    }
+    if (extensionConnectedNow() || helloArrived) { stopReader(); return; }
+    if (cloudUser === null) return;
+    if (!shouldStartReader({
+      wireReal: WIRE_REAL,
+      hasUser: true,
+      shareMode,
+      extensionConnected: false,
+      helloArrived,
+      linkUnreachable: linkStateKind() === "unreachable",
+      elapsedMs: Date.now() - loadStartedAt,
+    })) return;
+    if (readerStartedFor === cloudUser.uid) return;
+    const r = ensureReader();
+    if (r === null) return;
+    readerStartedFor = cloudUser.uid;
+    r.startWorkspace(cloudUser.uid);
+  };
+  const restoreShares = (rooms: Iterable<string>): void => {
+    const storage = safeShareStorage();
+    for (const room of rooms) {
+      if (activeShares.has(room)) continue;
+      const id = loadShareId(storage, room);
+      if (id !== null) {
+        activeShares.set(room, id);
+        mirror?.setShare(room, id);
+      }
+    }
+  };
+  /* Share panel: anchored into the sidebar rail (rebuilt on every wall render). */
+  const shareHost = document.createElement("div");
+  shareHost.className = "share-panel-host";
+  let sharePanelKey = "";
+  let shareBusy = false;
+  let shareError: string | null = null;
+  const selectedShareRoom = (): string | null => {
+    const fromWall = activeModelRoom !== undefined && helloRooms.has(activeModelRoom) ? activeModelRoom : undefined;
+    return fromWall ?? wall?.selection?.()?.room ?? [...helloRooms][0] ?? null;
+  };
+  const updateSharePanel = (): void => {
+    const room = shareMode ? null : selectedShareRoom();
+    // Private rooms (ONLY_ON_DEVICE) never leave the device, so they cannot be shared.
+    const show = !shareMode && WIRE_REAL && extensionConnectedNow() && room !== null
+      && roomFloors.get(room) === "PREFER_ON_DEVICE";
+    const shareId = room !== null ? activeShares.get(room) ?? null : null;
+    const shareUrl = shareId !== null ? `${window.location.origin}/?share=${shareId}` : null;
+    const key = JSON.stringify([show, room, shareUrl, shareBusy, shareError]);
+    if (key === sharePanelKey) return;
+    sharePanelKey = key;
+    if (!show || room === null) { shareHost.replaceChildren(); return; }
+    const forRoom = room;
+    shareHost.replaceChildren(renderSharePanel(document, {
+      room: forRoom,
+      shareUrl,
+      busy: shareBusy,
+      error: shareError,
+      onPublish: () => {
+        if (mirror === null) { shareError = "Sign in first so the room can be published."; sharePanelKey = ""; updateSharePanel(); return; }
+        shareBusy = true; shareError = null; sharePanelKey = ""; updateSharePanel();
+        try {
+          const id = generateShareId();
+          activeShares.set(forRoom, id);
+          saveShareId(safeShareStorage(), forRoom, id);
+          mirror.setShare(forRoom, id);
+        } catch { shareError = "Could not create the share link."; }
+        shareBusy = false; sharePanelKey = ""; updateSharePanel();
+      },
+      onRevoke: () => {
+        activeShares.delete(forRoom);
+        saveShareId(safeShareStorage(), forRoom, null);
+        mirror?.setShare(forRoom, null);
+        shareError = null; sharePanelKey = ""; updateSharePanel();
+      },
+      onCopy: (url) => {
+        try { void window.navigator.clipboard?.writeText(url).catch(() => undefined); } catch { /* clipboard is best-effort */ }
+      },
+    }));
+  };
+  const ensureSharePanelAnchored = (): void => {
+    const rail = root.querySelector(".rail");
+    if (rail !== null && shareHost.parentNode !== rail) rail.appendChild(shareHost);
+    updateSharePanel();
+  };
+  new MutationObserver(ensureSharePanelAnchored).observe(root, { childList: true, subtree: true });
+  onCloudAuth = (info: BootAuthInfo): void => {
+    const prevUid = cloudUser?.uid ?? null;
+    cloudUser = info.uid !== null && info.uid !== "" ? { uid: info.uid, isAnonymous: info.isAnonymous } : null;
+    if (!WIRE_REAL) return;
+    if (cloudPort === null && !cloudPortPending && info.app !== null && info.app !== undefined) {
+      cloudPortPending = true;
+      const app = info.app;
+      void (async (): Promise<void> => {
+        try {
+          const { createFirestoreRoomPort, emulatorFromEnv } = await import("../../src/cloud/firestore_port");
+          const emulator = emulatorFromEnv({
+            VITE_FIRESTORE_EMULATOR: import.meta.env.VITE_FIRESTORE_EMULATOR as string | undefined,
+          });
+          cloudPort = createFirestoreRoomPort(app, emulator !== undefined ? { emulator } : {});
+          mirror = createRoomMirror({
+            port: cloudPort,
+            clock: {
+              now: () => wallClock.now(),
+              setTimeout: (fn, ms) => wallClock.setTimeout(fn, ms),
+              clearTimeout: (id) => { wallClock.clearTimeout(id as number); },
+            },
+          });
+          mirror.setUid(cloudUser?.uid ?? null);
+          restoreShares(helloRooms);
+          for (const [room, id] of activeShares) mirror.setShare(room, id);
+        } catch { cloudPort = null; mirror = null; }
+        cloudPortPending = false;
+        maybeStartReader();
+        refreshWall();
+        updateSharePanel();
+      })();
+      return;
+    }
+    mirror?.setUid(cloudUser?.uid ?? null);
+    // After Google sign-in the reader restarts under the new uid.
+    if (!shareMode && readerStartedFor !== null && prevUid !== (cloudUser?.uid ?? null)) stopReader();
+    maybeStartReader();
+    refreshWall();
+    updateSharePanel();
+  };
+  /* The one ingestion path: extension frames and cloud events both land here. */
+  const ingestRoomEvent = createRoomIngestion({
+    ingestChecked: (event) => store.ingestChecked(event),
+    isRoomKnown: (room) => helloRooms.has(room),
+    onAccepted: (room, floor, event, origin) => {
+      if (origin === "extension" && mirror !== null) {
+        try { mirror.push(event as RoomEvent, floor as RoomFloor); } catch { /* mirror never breaks ingestion */ }
+      }
+      if (foldHasFailure(room)) {
+        const lam = foldDiagnosticLamport(room) ?? eventLamport(event);
+        addFault(room, lam !== undefined ? { kind: "interval", from: lam, to: lam } : { kind: "unknown" });
+        const rec = recovery.get(room);
+        if (rec !== undefined) rec.sawFailure = true;
+      }
+    },
+    onInvalid: (room, _floor, event) => {
+      const lam = eventLamport(event);
+      addFault(room, lam !== undefined ? { kind: "interval", from: lam, to: lam } : { kind: "unknown" });
+      const rec = recovery.get(room);
+      if (rec !== undefined) rec.sawFailure = true;
+    },
+    onAfter: () => { notifyPlan(); refreshWall(); },
+  });
+  const realLink = extId !== null && !shareMode ? createAgentLink({
     extId,
     connect: (id) => {
       const port = (globalThis as unknown as { chrome: { runtime: { connect(c: string): RuntimePort } } }).chrome.runtime.connect(id);
@@ -590,20 +849,7 @@ if (extId !== null) {
       refreshModelsWall();
       refreshLiaison();
       if (!helloRooms.has(frame.room)) return;
-      const ingested = store.ingestChecked(frame.event);
-      if (ingested === "invalid") {
-        const lam = eventLamport(frame.event);
-        addFault(frame.room, lam !== undefined ? { kind: "interval", from: lam, to: lam } : { kind: "unknown" });
-        const rec = recovery.get(frame.room);
-        if (rec !== undefined) rec.sawFailure = true;
-      } else if (ingested === "accepted" && foldHasFailure(frame.room)) {
-        const lam = foldDiagnosticLamport(frame.room) ?? eventLamport(frame.event);
-        addFault(frame.room, lam !== undefined ? { kind: "interval", from: lam, to: lam } : { kind: "unknown" });
-        const rec = recovery.get(frame.room);
-        if (rec !== undefined) rec.sawFailure = true;
-      }
-      notifyPlan();
-      refreshWall();
+      ingestRoomEvent(frame.room, frame.floor, frame.event, "extension");
     },
     onRoomGap: (frame: RoomGapFrame) => {
       const room = frame.room;
@@ -662,6 +908,9 @@ if (extId !== null) {
       }
     },
     onRoomHello: (frame) => {
+      // The extension wins over the cloud reader whenever it connects.
+      helloArrived = true;
+      stopReader();
       readWorkspaceLink();
       helloRooms.clear();
       syncedRooms.clear();
@@ -688,8 +937,18 @@ if (extId !== null) {
       refreshNotice();
       notifyPlan();
       refreshWall();
+      restoreShares(helloRooms);
+      updateSharePanel();
     },
-  });
+  }) : null;
+  /* Without the extension (cloud or share mode) posting is read-only and fails closed. */
+  const link: import("../../src/app/agent_link").AgentLink = realLink ?? {
+    start: () => undefined,
+    stop: () => undefined,
+    state: () => ({ kind: "unreachable", reason: "NOT_LISTED" }),
+    hasUnverifiedReplay: () => false,
+    post: () => Promise.resolve({ ok: false, code: "read_only" }),
+  };
   const reviewer = WIRE_REAL
     ? createDriftReviewer({
         port: ((mode: import("../../src/ai/types").ModeName) => {
@@ -707,6 +966,7 @@ if (extId !== null) {
   };
   wall = startAgentWall({
     modelStatus, wallHost, chatHost, link, store, reviewer, clock: wallClock,
+    roomSource: () => currentRoomSource(),
     workspaceStatus: () => {
       const state = readWorkspaceLink();
       return { link: state, rooms: [...helloRooms], synced: [...syncedRooms], roomErrors: Object.fromEntries(roomSyncErrors) };
@@ -774,7 +1034,7 @@ if (extId !== null) {
     },
   };
   refreshLiaison = (): void => {
-    if (pageClosed) return;
+    if (pageClosed || shareMode) return;
     const selected = wall?.selection?.();
     if (selected == null || wall?.chat?.() == null) { clearLiaison(); return; }
     const key = JSON.stringify([selected, roomFloors.get(selected.room), services?.sheet().selection()]);
@@ -817,11 +1077,17 @@ if (extId !== null) {
       liaisonPanel?.refresh();
     }
   };
-  const offLiaisonSelection = wall.onSelection?.(() => refreshLiaison()) ?? (() => undefined);
+  const offLiaisonSelection = wall.onSelection?.(() => { refreshLiaison(); updateSharePanel(); }) ?? (() => undefined);
   refreshLiaison();
+  let cloudTimer: number | undefined;
+  let cloudPoll: number | undefined;
   const teardown = (): void => {
     if (pageClosed) return;
     pageClosed = true;
+    if (cloudTimer !== undefined) wallClock.clearTimeout(cloudTimer);
+    if (cloudPoll !== undefined) wallClock.clearInterval(cloudPoll);
+    stopReader();
+    try { mirror?.dispose(); } catch { /* mirror teardown is best-effort */ }
     offLiaisonSelection();
     clearLiaison();
     refreshLiaison = () => undefined;
@@ -838,6 +1104,11 @@ if (extId !== null) {
   // Later re-renders are covered by the MutationObserver above.
   ensureBootControls();
   link.start();
+  ensureSharePanelAnchored();
+  // Cloud fallback: no hello within HELLO_TIMEOUT_MS, or the link turns
+  // unreachable, starts the reader (once boot has supplied app + user).
+  cloudTimer = wallClock.setTimeout(() => { maybeStartReader(); refreshWall(); }, HELLO_TIMEOUT_MS);
+  cloudPoll = wallClock.setInterval(() => { maybeStartReader(); }, 1000);
 }
 
 /* ------------------------------------------------------------------ */
@@ -956,5 +1227,5 @@ if (!isPlaceholderConfig(env.firebaseConfig)) {
   void boot(env, fbPorts, hyPort, (s: HostState) => {
     deviceModelState = "deviceModel" in s ? s.deviceModel : undefined;
     renderHostState(stateRoot, s);
-  });
+  }, { onAuth: (info) => { onCloudAuth(info); } });
 }

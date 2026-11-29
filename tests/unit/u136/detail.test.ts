@@ -121,15 +121,12 @@ describe("A4-A5 / Amendment B detail XSS and narrator", () => {
       expect(visibleText(document.body)).toContain("Hostile-ID outcome"); expect(errors).toEqual([]); expect(document.body.querySelector("img, script, [onerror]")).toBeNull();
     } finally { window.removeEventListener("error", onError); }
   });
-  it("A5 optional narrator node is mounted once inside a labelled narrator slot", () => {
+  it("A5 narrator slot is removed: a supplied narrator node is not mounted (R87)", () => {
     const narrator = document.createElement("p"); narrator.textContent = "Supplied narrator content"; narrator.dataset.oracleNarrator = "supplied";
     const render: (doc: Document, vm: SwarmViewModel, options?: { narrator?: HTMLElement }) => HTMLElement = renderSwarmView;
     const root = render(document, freeze(viewModel()), { narrator }); document.body.append(root);
-    expect(root.contains(narrator), "The supplied node, rather than fabricated text, must be mounted").toBe(true);
-    expect(root.querySelectorAll("[data-oracle-narrator='supplied']")).toHaveLength(1);
-    const slot = narrator.closest("[aria-label], [aria-labelledby]"); expect(slot).not.toBeNull();
-    const label = slot!.getAttribute("aria-label") ?? (slot!.getAttribute("aria-labelledby") ?? "").split(/\s+/).map(id => document.getElementById(id)?.textContent ?? "").join(" ");
-    expect(label).toMatch(/narrator/i);
+    expect(root.contains(narrator)).toBe(false);
+    expect(root.querySelector(".swarm-narrator")).toBeNull();
   });
   it("A5 omitting narrator preserves the two-argument call and supplies no fabricated narration", () => {
     const render: (doc: Document, vm: SwarmViewModel, options?: { narrator?: HTMLElement }) => HTMLElement = renderSwarmView;

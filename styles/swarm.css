@@ -553,8 +553,7 @@
 .nav-more {
   min-inline-size: 0;
 }
-.nav-more > .nav-more-toggle,
-.nav-narration-toggle {
+.nav-more > .nav-more-toggle {
   min-block-size: 44px;
   padding: var(--sp-2) var(--sp-3);
   color: var(--c-text-2);

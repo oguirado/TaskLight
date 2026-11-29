@@ -175,14 +175,13 @@ describe("R78 V3 extension missing is human", () => {
       .toBe("Can't read this workspace: reason unknown");
   });
 
-  it("V3 narration explains the missing Connector instead of the raw code", () => {
+  it("V3 sync error explains the missing Connector instead of the raw code (R87: no Narration)", () => {
     const { host, update } = mountWallVM({ view: "swarm", swarm: board("NOT_LISTED") });
     update({ view: "swarm", swarm: board("NOT_LISTED") });
-    expect(host.querySelector(".swarm-sync-error")?.textContent).toContain("TaskLight Connector");
-    host.querySelector<HTMLButtonElement>(".nav-narration-toggle")?.click();
-    const narration = host.querySelector(".nav-narration-panel");
-    expect(narration?.textContent).toContain("TaskLight Connector extension is not installed or not enabled");
-    expect(narration?.textContent).not.toContain("NOT_LISTED");
+    expect(host.querySelector(".swarm-sync-error")?.textContent).toContain("TaskLight Connector extension is not installed or not enabled");
+    expect(host.querySelector(".swarm-sync-error-message")?.textContent).not.toContain("NOT_LISTED");
+    expect(host.querySelector(".nav-narration-toggle")).toBeNull();
+    expect(host.querySelector(".nav-narration-panel")).toBeNull();
   });
 });
 
@@ -203,13 +202,13 @@ describe("R78 V8 syncing is not an error", () => {
     expect(root.querySelector(".swarm-sync-progress")).not.toBeNull();
   });
 
-  it("V8 narration stays neutral while syncing", () => {
+  it("V8 syncing stays neutral in the wall (R87: no Narration)", () => {
     const { host, update } = mountWallVM({ view: "swarm", swarm: board("Syncing workspace") });
     update({ view: "swarm", swarm: board("Syncing workspace") });
     expect(host.querySelector(".swarm-sync-error")).toBeNull();
-    host.querySelector<HTMLButtonElement>(".nav-narration-toggle")?.click();
-    const narration = host.querySelector(".nav-narration-panel");
-    expect(narration?.textContent).toContain("Syncing workspace");
-    expect(narration?.textContent).not.toContain("Can't read this workspace:");
+    expect(host.querySelector(".swarm-sync-progress")?.textContent).toContain("Syncing workspace");
+    expect(host.textContent).not.toContain("Can't read this workspace:");
+    expect(host.querySelector(".nav-narration-toggle")).toBeNull();
+    expect(host.querySelector(".nav-narration-panel")).toBeNull();
   });
 });
