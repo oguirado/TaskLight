@@ -44,6 +44,20 @@
 .progress-fill {
   color: var(--c-progress-fill);
 }
+/* Plan header: a readable bar whose fill tracks the overall percentage. */
+.plan-band-head .progress {
+  flex: 1 1 160px;
+  max-inline-size: 320px;
+  margin-top: 0;
+  align-self: center;
+}
+.plan-band-head .progress-track {
+  min-inline-size: 96px;
+  height: 8px;
+}
+.plan-band-head .progress-fill {
+  font-size: 0;
+}
 .plan-phases {
   display: flex;
   flex-wrap: wrap;

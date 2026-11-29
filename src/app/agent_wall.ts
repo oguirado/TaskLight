@@ -725,7 +725,9 @@ export function startAgentWall(d: AgentWallDeps): AgentWall {
     const cacheable = synced && canCacheBoard;
     if (isWall || isAgents || cacheable) {
       // Preserve liveness in legacy hosts; this never certifies workspace connection.
-      const activityConnected = d.workspaceStatus !== undefined ? connected : link.state === undefined
+      // R90: a live cloud or share reader is the feed; beats still age out after 90 s.
+      const cloudFeed = roomSource?.kind === "cloud" || (roomSource?.kind === "share" && roomSource.room === workspace);
+      const activityConnected = cloudFeed ? true : d.workspaceStatus !== undefined ? connected : link.state === undefined
         || readPort(() => link.state?.(), value => value != null && typeof value === "object"
           && typeof value.kind === "string")?.kind === "linked";
       const previous = lastGoodBoards.get(workspace);

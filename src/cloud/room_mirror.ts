@@ -14,7 +14,7 @@ import type {
   RoomFloor,
   RoomMirror,
 } from "./types";
-import { CLOUD_LIMITS, cloudPaths } from "./types";
+import { CLOUD_LIMITS, ROOM_RE, SHARE_ID_RE, cloudPaths } from "./types";
 
 export interface RoomMirrorDeps {
   port: FirestoreRoomPort;
@@ -90,6 +90,12 @@ export function createRoomMirror(deps: RoomMirrorDeps): RoomMirror {
   let dropped = 0;
   let skippedPrivate = 0;
   let lastError: string | null = null;
+  let shareProblem: string | null = null;
+  let lastOwner: string | null = null;
+  // Bumped on every account change; a flush started for an older generation stops after its next await.
+  let generation = 0;
+  // Shares whose doc this flush read and accepted; only these receive share-event writes.
+  let validated = new Set<string>();
 
   let chain: Promise<void> = Promise.resolve();
 
@@ -155,6 +161,9 @@ export function createRoomMirror(deps: RoomMirrorDeps): RoomMirror {
     armTimer(delay, true);
   }
 
+  /** Thrown inside a flush whose account changed while it awaited; never reported as a failure. */
+  class StaleFlush extends Error {}
+
   function handleFailure(error: unknown): void {
     lastError = errorText(error);
     log(`room mirror: ${lastError}`);
@@ -172,46 +181,124 @@ export function createRoomMirror(deps: RoomMirrorDeps): RoomMirror {
     return run;
   }
 
-  async function ensureWorkspace(owner: string): Promise<void> {
+  async function ensureWorkspace(owner: string, guard: () => void): Promise<void> {
     if (workspaceReady.has(owner)) return;
     const path = `workspaces/${owner}`;
     const existing = await port.getDoc(path);
+    guard();
     if (existing === null) {
       await port.commit([{ path, data: { name: "personal", members: { [owner]: "owner" } } }]);
+      guard();
     }
     workspaceReady.add(owner);
   }
 
-  async function processRevokes(owner: string): Promise<void> {
+  async function processRevokes(owner: string, guard: () => void): Promise<void> {
     while (revokes.length > 0) {
       const revoke = revokes[0];
       if (!revoke) break;
       const path = cloudPaths.share(revoke.shareId);
-      const existing = await port.getDoc(path);
-      // A share revoked before it was ever created has nothing to revoke; creating it with
-      // revoked:true is refused by the rules and would block mirroring.
-      if (existing !== null) await port.commit([{ path, data: { ...existing, revoked: true } }]);
-      shareReady.delete(revoke.shareId);
-      owedShares = owedShares.filter((owed) => owed.shareId !== revoke.shareId);
-      revokes = revokes.slice(1);
+      // A setShare during an await may cancel this revoke (re-share) or queue others; only the
+      // captured entry is ever acted on or removed.
+      const wanted = (): boolean => revokes.includes(revoke)
+        && ![...shares.values()].includes(revoke.shareId);
+      let cancelled = false;
+      try {
+        const existing = await port.getDoc(path);
+        guard();
+        if (!wanted()) cancelled = true;
+        // Nothing to revoke when the share was never created, and never another account's share:
+        // creating with revoked:true or updating a foreign share is refused by the rules.
+        else if (existing !== null && existing["owner_uid"] === owner) {
+          // The rules allow exactly four keys on a share doc, so the revoke never blind-copies
+          // extra fields the document happens to carry.
+          const room = existing["room"];
+          const createdAt = existing["created_at"];
+          await port.commit([{
+            path,
+            data: {
+              owner_uid: owner,
+              room: typeof room === "string" ? room : revoke.room,
+              created_at: typeof createdAt === "number" ? createdAt : clock.now(),
+              revoked: true,
+            },
+          }]);
+          guard();
+        }
+      } catch (error) {
+        if (error instanceof StaleFlush || !isDenied(error)) throw error;
+        // A refused revoke concerns that share only; it never stalls the owner's mirror.
+        shareProblem = "share_revoked";
+      }
+      if (!cancelled && wanted()) {
+        shareReady.delete(revoke.shareId);
+        validated.delete(revoke.shareId);
+        owedShares = owedShares.filter((owed) => owed.shareId !== revoke.shareId);
+      }
+      revokes = revokes.filter((entry) => entry !== revoke);
     }
   }
 
-  async function syncShares(owner: string): Promise<void> {
-    for (const room of [...dirtyShares]) {
-      const shareId = shares.get(room);
-      if (shareId === undefined) { dirtyShares.delete(room); continue; }
-      if (!shareReady.has(shareId)) {
-        const path = cloudPaths.share(shareId);
-        const existing = await port.getDoc(path);
+  function dropShare(room: string, shareId: string, problem: string): void {
+    validated.delete(shareId);
+    shares.delete(room);
+    dirtyShares.delete(room);
+    shareReady.delete(shareId);
+    owedShares = owedShares.filter((owed) => owed.shareId !== shareId);
+    shareProblem = problem;
+  }
+
+  /**
+   * Re-validates every share on every flush (another tab or device may have revoked it) and
+   * back-fills the rooms marked dirty. A share that is revoked, missing after it was ready,
+   * or owned by another account or room is dropped and never receives events.
+   */
+  function isDenied(error: unknown): boolean {
+    return errorText(error).includes("permission-denied");
+  }
+
+  async function syncShares(owner: string, guard: () => void): Promise<void> {
+    for (const [room, shareId] of [...shares]) {
+      const path = cloudPaths.share(shareId);
+      // A setShare during an await may revoke or replace this share; then leave it alone.
+      const current = (): boolean => shares.get(room) === shareId;
+      let existing: Record<string, unknown> | null;
+      try {
+        existing = await port.getDoc(path);
+        guard();
+        if (!current()) continue;
         if (existing === null) {
+          if (shareReady.has(shareId)) { dropShare(room, shareId, "share_missing"); continue; }
           await port.commit([{
             path,
             data: { owner_uid: owner, room, created_at: clock.now(), revoked: false },
           }]);
+          guard();
+          if (!current()) continue;
         }
-        shareReady.add(shareId);
+      } catch (error) {
+        if (error instanceof StaleFlush || !isDenied(error)) throw error;
+        // The rules refused reading or creating this share: drop it, keep the owner's mirror.
+        if (current()) dropShare(room, shareId, "share_revoked");
+        continue;
       }
+      if (existing === null) {
+        // Created above.
+      } else if (existing["revoked"] === true) {
+        dropShare(room, shareId, "share_revoked");
+        continue;
+      } else if (existing["owner_uid"] !== owner || existing["room"] !== room) {
+        dropShare(room, shareId, "share_foreign");
+        continue;
+      }
+      shareReady.add(shareId);
+      validated.add(shareId);
+    }
+    for (const room of [...dirtyShares]) {
+      const shareId = shares.get(room);
+      if (shareId === undefined) { dirtyShares.delete(room); continue; }
+      // Set during this flush (after validation): the next flush validates and back-fills it.
+      if (!validated.has(shareId)) continue;
       const history = writtenByRoom.get(room);
       if (history) {
         const shared = shareWritten.get(shareId);
@@ -219,15 +306,24 @@ export function createRoomMirror(deps: RoomMirrorDeps): RoomMirror {
           .filter((doc) => shared?.has(doc.id) !== true)
           .sort((a, b) => a.lamport - b.lamport);
         for (let i = 0; i < todo.length; i += CLOUD_LIMITS.batchMax) {
+          if (shares.get(room) !== shareId || !validated.has(shareId)) break;
           const slice = todo.slice(i, i + CLOUD_LIMITS.batchMax);
-          await port.commit(slice.map((doc) => ({
-            path: `${cloudPaths.shareEvents(shareId)}/${doc.id}`,
-            data: docData(doc),
-          })));
+          try {
+            await port.commit(slice.map((doc) => ({
+              path: `${cloudPaths.shareEvents(shareId)}/${doc.id}`,
+              data: docData(doc),
+            })));
+          } catch (error) {
+            guard();
+            // Revoked or removed between validation and this write: drop the share, keep mirroring.
+            if (isDenied(error)) { if (shares.get(room) === shareId) dropShare(room, shareId, "share_revoked"); break; }
+            throw error;
+          }
+          guard();
           for (const doc of slice) markShared(shareId, doc.id);
         }
       }
-      dirtyShares.delete(room);
+      if (shares.get(room) === shareId) dirtyShares.delete(room);
     }
   }
 
@@ -241,12 +337,18 @@ export function createRoomMirror(deps: RoomMirrorDeps): RoomMirror {
     clearTimer();
     const owner = uid;
     if (owner === null || blocked || !hasWork()) return;
+    const flushGeneration = generation;
+    const guard = (): void => {
+      if (generation !== flushGeneration || uid !== owner) throw new StaleFlush();
+    };
+    shareProblem = null;
+    validated = new Set<string>();
     try {
-      await ensureWorkspace(owner);
-      if (uid !== owner || blocked) return;
-      await processRevokes(owner);
-      await syncShares(owner);
-      if (uid !== owner || blocked) return;
+      await ensureWorkspace(owner, guard);
+      if (blocked) return;
+      await processRevokes(owner, guard);
+      await syncShares(owner, guard);
+      if (blocked) return;
 
       // Events already written for this uid (queued while signed out) are done.
       if (queue.some((doc) => writtenFor(doc.id, owner))) {
@@ -257,7 +359,9 @@ export function createRoomMirror(deps: RoomMirrorDeps): RoomMirror {
 
       const batch = [...queue].sort((a, b) => a.lamport - b.lamport);
       const writes: PendingWrite[] = [];
-      for (const owed of [...owedShares].sort((a, b) => a.doc.lamport - b.doc.lamport)) {
+      // Owed copies only go to shares that are still live for this account.
+      owedShares = owedShares.filter((owed) => shareReady.has(owed.shareId));
+      for (const owed of [...owedShares].filter((o) => validated.has(o.shareId)).sort((a, b) => a.doc.lamport - b.doc.lamport)) {
         writes.push({
           kind: "share-event", doc: owed.doc, shareId: owed.shareId, owed,
           path: `${cloudPaths.shareEvents(owed.shareId)}/${owed.doc.id}`,
@@ -271,7 +375,9 @@ export function createRoomMirror(deps: RoomMirrorDeps): RoomMirror {
           data: docData(doc),
         });
         const shareId = shares.get(doc.room);
-        if (shareId !== undefined && shareWritten.get(shareId)?.has(doc.id) !== true) {
+        // A share not validated in this flush gets the copy through the next flush's back-fill.
+        if (shareId !== undefined && !validated.has(shareId)) dirtyShares.add(doc.room);
+        else if (shareId !== undefined && shareWritten.get(shareId)?.has(doc.id) !== true) {
           writes.push({
             kind: "share-event", doc, shareId,
             path: `${cloudPaths.shareEvents(shareId)}/${doc.id}`,
@@ -292,21 +398,22 @@ export function createRoomMirror(deps: RoomMirrorDeps): RoomMirror {
         });
       }
 
-      for (let i = 0; i < writes.length; i += CLOUD_LIMITS.batchMax) {
-        if (uid !== owner || blocked) return;
-        const slice = writes.slice(i, i + CLOUD_LIMITS.batchMax);
+      // Workspace writes (events, room docs) commit apart from share copies, so a share the
+      // rules refuse can never take the owner's own mirror down with it.
+      const own = writes.filter((w) => w.kind !== "share-event");
+      const copies = writes.filter((w) => w.kind === "share-event");
+      for (let i = 0; i < own.length; i += CLOUD_LIMITS.batchMax) {
+        guard();
+        const slice = own.slice(i, i + CLOUD_LIMITS.batchMax);
         try {
           await port.commit(slice.map((w) => ({ path: w.path, data: w.data })));
         } catch (error) {
-          // A share copy whose workspace write already landed stays owed, not lost.
-          for (const pending of writes.slice(i)) {
-            if (pending.kind === "share-event" && pending.doc && pending.shareId
-              && !queuedIds.has(pending.doc.id)) {
-              oweShare(pending.shareId, pending.doc);
-            }
-          }
+          guard();
           throw error;
         }
+        // The account changed while this slice was in flight: its bookkeeping belongs to the
+        // old account, so it must not repopulate the state the switch just cleared.
+        guard();
         for (const pending of slice) {
           if (pending.kind === "event" && pending.doc) {
             queuedIds.delete(pending.doc.id);
@@ -314,15 +421,63 @@ export function createRoomMirror(deps: RoomMirrorDeps): RoomMirror {
             markWritten(pending.doc, owner);
           } else if (pending.kind === "room" && pending.room !== undefined) {
             dirtyRooms.delete(pending.room);
-          } else if (pending.kind === "share-event" && pending.doc && pending.shareId) {
-            markShared(pending.shareId, pending.doc.id);
-            if (pending.owed) owedShares = owedShares.filter((owed) => owed !== pending.owed);
           }
         }
       }
-      lastError = null;
+      const byShare = new Map<string, PendingWrite[]>();
+      for (const w of copies) {
+        if (!w.shareId) continue;
+        const list = byShare.get(w.shareId) ?? [];
+        list.push(w);
+        byShare.set(w.shareId, list);
+      }
+      const shareIds = [...byShare.keys()];
+      for (let k = 0; k < shareIds.length; k += 1) {
+        const shareId = shareIds[k]!;
+        const list = byShare.get(shareId) ?? [];
+        for (let i = 0; i < list.length; i += CLOUD_LIMITS.batchMax) {
+          guard();
+          if (!validated.has(shareId)) break;
+          const slice = list.slice(i, i + CLOUD_LIMITS.batchMax);
+          try {
+            await port.commit(slice.map((w) => ({ path: w.path, data: w.data })));
+          } catch (error) {
+            guard();
+            if (isDenied(error)) {
+              const room = [...shares].find(([, id]) => id === shareId)?.[0];
+              if (room !== undefined) dropShare(room, shareId, "share_revoked");
+              else { validated.delete(shareId); shareReady.delete(shareId);
+                owedShares = owedShares.filter((owed) => owed.shareId !== shareId); shareProblem = "share_revoked"; }
+              break;
+            }
+            // Transient: the workspace copies landed, so every unsent share copy stays owed.
+            for (const sid of shareIds.slice(k)) {
+              const rest = sid === shareId ? list.slice(i) : (byShare.get(sid) ?? []);
+              for (const pending of rest) {
+                if (pending.doc && pending.shareId && !pending.owed) oweShare(pending.shareId, pending.doc);
+              }
+            }
+            throw error;
+          }
+          guard();
+          for (const pending of slice) {
+            if (pending.doc && pending.shareId) {
+              markShared(pending.shareId, pending.doc.id);
+              if (pending.owed) owedShares = owedShares.filter((owed) => owed !== pending.owed);
+            }
+          }
+        }
+      }
+      lastError = shareProblem;
       backoffMs = CLOUD_LIMITS.flushMs;
+      // A share set during this flush still needs its validation and back-fill.
+      if (dirtyShares.size > 0) scheduleDebounce();
     } catch (error) {
+      if (error instanceof StaleFlush || generation !== flushGeneration) {
+        // A later setUid already scheduled the next flush for the new account.
+        if (uid !== null && hasWork()) scheduleDebounce();
+        return;
+      }
       handleFailure(error);
     }
   }
@@ -355,13 +510,25 @@ export function createRoomMirror(deps: RoomMirrorDeps): RoomMirror {
     try {
       if (shareId === null) {
         const previous = shares.get(room);
+        // Stops copies already planned in a running flush from reaching the revoked share.
+        if (previous !== undefined) validated.delete(previous);
         shares.delete(room);
         dirtyShares.delete(room);
         if (previous !== undefined
           && !revokes.some((revoke) => revoke.shareId === previous)) {
           revokes.push({ room, shareId: previous });
         }
+      } else if (!SHARE_ID_RE.test(shareId) || !ROOM_RE.test(room)) {
+        // The rules would refuse it; never queue a write that cannot land.
+        lastError = "share_invalid";
+        return;
       } else {
+        // Replacing a share revokes the old one, exactly like setShare(room, null) would.
+        const previous = shares.get(room);
+        if (previous !== undefined && previous !== shareId) {
+          validated.delete(previous);
+          if (!revokes.some((revoke) => revoke.shareId === previous)) revokes.push({ room, shareId: previous });
+        }
         shares.set(room, shareId);
         dirtyShares.add(room);
         revokes = revokes.filter((revoke) => revoke.shareId !== shareId);
@@ -372,8 +539,33 @@ export function createRoomMirror(deps: RoomMirrorDeps): RoomMirror {
     }
   }
 
+  // Everything below is bound to the account that produced it: the room doc bookkeeping, the
+  // write history, the share wiring and the pending share work. Carrying any of it across an
+  // account switch would publish one account's rooms under another uid, so a switch starts clean.
+  function resetAccountState(): void {
+    roomMax.clear();
+    dirtyRooms.clear();
+    writtenByRoom.clear();
+    shares.clear();
+    dirtyShares.clear();
+    shareReady.clear();
+    shareWritten.clear();
+    owedShares = [];
+    revokes = [];
+    shareProblem = null;
+    lastError = null;
+  }
+
   function setUid(next: string | null): void {
+    const before = uid;
     uid = typeof next === "string" && next.length > 0 ? next : null;
+    if (uid !== before) generation += 1;
+    // Compare with the last signed-in account, so u1 -> signed out -> u2 also starts clean.
+    if (uid !== null && lastOwner !== null && uid !== lastOwner) {
+      clearTimer();
+      resetAccountState();
+    }
+    if (uid !== null) lastOwner = uid;
     blocked = false;
     backoffMs = CLOUD_LIMITS.flushMs;
     if (uid === null) {

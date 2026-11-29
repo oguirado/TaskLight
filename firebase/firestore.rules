@@ -168,12 +168,13 @@ service cloud.firestore {
       allow get: if signedIn();
       allow list: if false;
       allow create: if signedIn()
-        && s.size() == 20
+        && s.matches('^[A-Za-z0-9]{20}$')
         && request.resource != null
         && request.resource.data.keys().hasOnly(['owner_uid', 'room', 'created_at', 'revoked'])
         && request.resource.data.keys().hasAll(['owner_uid', 'room', 'created_at', 'revoked'])
         && request.resource.data.owner_uid == request.auth.uid
         && request.resource.data.room is string
+        && request.resource.data.room.matches('^[a-z0-9][a-z0-9-]{0,63}$')
         && request.resource.data.created_at is number
         && request.resource.data.revoked == false;
       allow update: if signedIn()
@@ -186,8 +187,9 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['revoked']);
       match /events/{eid} {
         allow read: if signedIn() && shareExists(s) && shareData(s).revoked == false;
-        allow create: if isShareOwner(s) && cloudEventOk(shareData(s).room, eid);
-        allow update: if isShareOwner(s) && cloudEventOk(shareData(s).room, eid)
+        // A revoked share takes no new events, whatever a client still believes.
+        allow create: if isShareOwner(s) && shareData(s).revoked == false && cloudEventOk(shareData(s).room, eid);
+        allow update: if isShareOwner(s) && shareData(s).revoked == false && cloudEventOk(shareData(s).room, eid)
           && resource != null
           && request.resource.data == resource.data;
       }

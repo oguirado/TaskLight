@@ -490,6 +490,7 @@ export function renderPlanBand(doc: Document, plan: PlanVM, opts?: { onSelectPha
     track.setAttribute("aria-label", "Overall progress");
     const fill = el(doc, "span", "progress-fill");
     fill.textContent = `${pct}%`;
+    (fill as HTMLElement).style.setProperty("--p", `${pct}%`);
     track.appendChild(fill);
     prog.appendChild(el(doc, "span", "progress-label", `${pct}%`));
     prog.appendChild(track);

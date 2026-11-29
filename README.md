@@ -50,6 +50,19 @@ bash tests/secret_scan/run.sh   # oracle: planted fake secrets must be caught
 bash tools/secret_scan.sh       # must report 0 findings before any push
 ```
 
+## Share a room live (cloud rooms)
+
+Cloud rooms keep the local path as it is and add one optional hop: the Wall also writes the events it accepts to your own Firebase account, so the same room opens in any browser where you sign in with Google. A share link makes one room readable, read-only, by anyone holding the link.
+
+Events travel harness -> bridge -> extension -> Wall -> Firestore. Only whoever produces events needs the extension and the local bridge running; a second browser needs only the link, or a Google sign-in to list your own rooms.
+
+1. **Produce events.** With the extension installed and the bridge connected, drive TaskLight from any harness, or run the demo room: `node tools/demo/live_room_run.mjs --room tasklight-live`.
+2. **Read them elsewhere.** Sign in with Google on the Wall that produces events, then open the hosted Wall in another browser and sign in with the same account. Your rooms appear in the room list and update live, in Lamport order, each event once.
+3. **Share one room.** In the Wall, use the Share this room panel to create a share link for the room and copy it. The link carries a 20-character share id (`?share=<id>`); anyone who opens it watches that room read-only, with no extension, no bridge and no ownership of the room.
+4. **Stop sharing.** Press Stop sharing in the same panel; every reader of that link loses access.
+
+Privacy: `PREFER_ON_DEVICE` rooms are mirrored; a room on the `ONLY_ON_DEVICE` floor is never written to the cloud. Evidence file paths never leave the device either — the cloud copy keeps only an evidence count, never the paths.
+
 ## Status
 
 Hackathon build for Firebase #BuildHybridAI.
