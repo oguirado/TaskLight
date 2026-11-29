@@ -144,11 +144,24 @@ class WindowsStore(S.Base):
             with self.assertRaises(PermissionError):
                 oracle.verify_file(0)
         self.assertEqual(native_calls, [("directory", self.home / "models"), ("file", 0)])
-        # On POSIX the simulation keeps the POSIX-identity branch and must
-        # never consult the ACL helper there: the healthy private store
-        # verifies without any delegation.
-        with mock.patch.object(_windows_acl, "PrivatePermissions", ScriptedHelper):
-            oracle.verify_directory(self.home / "models")
+        if os.name != "nt":
+            # On POSIX the simulation keeps the POSIX-identity branch and must
+            # never consult the ACL helper there: the healthy private store
+            # verifies without any delegation.
+            with mock.patch.object(_windows_acl, "PrivatePermissions", ScriptedHelper):
+                oracle.verify_directory(self.home / "models")
+        else:
+            # A real Windows interpreter cannot take the POSIX branch above:
+            # os.name is genuinely "nt" there, so the delegation asserted above
+            # is unconditional by design and a scripted refusing helper would
+            # also fire on the healthy store (the platform-runner error class
+            # this test guards against). The healthy verdict is therefore
+            # asserted through the helper's own API: with the policy unpatched,
+            # the oracle must accept the store the product created via the real
+            # ACL helper's owner-only protected DACLs. The helper's Win32
+            # bindings take native string paths, exactly what the store passes
+            # it, so the same spelling is used here.
+            oracle.verify_directory(os.fspath(self.home / "models"))
         self.assertEqual(native_calls, [("directory", self.home / "models"), ("file", 0)])
 
     def test_windows_store_refuses_when_private_permissions_cannot_be_verified(self):
