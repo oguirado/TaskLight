@@ -51,20 +51,35 @@ def loosen_windows_acl(path):
                        ctypes.POINTER(wintypes.LPVOID), ctypes.POINTER(wintypes.DWORD))
     # ctypes.wintypes re-exports Windows-specific types only; c_void_p lives
     # in the ctypes root namespace (same as the product's _windows_acl.py).
+    # pObjectName, ObjectType, SecurityInfo, psidOwner, psidGroup, pDacl, pSacl:
+    # all seven parameters must be declared or ctypes refuses the extra one.
+    # pDacl is bound as LPVOID: a pointer-declared parameter would pass a
+    # c_void_p argument by reference (the callee gets the holder's address,
+    # not the ACL address it stores), while LPVOID takes the value directly.
     set_info = bind(security, "SetNamedSecurityInfoW", wintypes.DWORD, wintypes.LPCWSTR,
-                    wintypes.DWORD, wintypes.LPVOID, wintypes.LPVOID,
-                    ctypes.POINTER(ctypes.c_void_p), wintypes.LPVOID)
+                    wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.LPVOID,
+                    wintypes.LPVOID, wintypes.LPVOID)
+    # The descriptor from the string form is self-relative: its base is not an
+    # ACL pointer. GetSecurityDescriptorDacl locates the embedded DACL, whose
+    # address is what pDacl must carry (ERROR_INVALID_ACL otherwise).
+    get_dacl = bind(security, "GetSecurityDescriptorDacl", wintypes.BOOL, wintypes.LPVOID,
+                    ctypes.POINTER(wintypes.BOOL), ctypes.POINTER(ctypes.c_void_p),
+                    ctypes.POINTER(wintypes.BOOL))
     local_free = bind(kernel, "LocalFree", wintypes.HANDLE, wintypes.HANDLE)
     descriptor = wintypes.LPVOID()
     # Protected DACL granting FILE_ALL_ACCESS to Everyone: the owner is
     # unchanged, so only the permission verification can refuse this object.
     if not from_string("D:P(A;;FA;;;WD)", 1, ctypes.byref(descriptor), None):
         raise OSError(ctypes.get_last_error(), "cannot build the loosened DACL")
+    present, defaulted = wintypes.BOOL(), wintypes.BOOL()
+    dacl = ctypes.c_void_p()
+    if (not get_dacl(descriptor, ctypes.byref(present), ctypes.byref(dacl),
+                     ctypes.byref(defaulted))
+            or not present.value or not dacl.value):
+        raise OSError(ctypes.get_last_error(), "cannot read the loosened DACL")
     try:
         # SE_FILE_OBJECT, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION
-        if set_info(str(path), 1, 4 | 0x80000000, None, None,
-                    ctypes.cast(descriptor, ctypes.POINTER(ctypes.c_void_p)),
-                    None) != 0:
+        if set_info(str(path), 1, 4 | 0x80000000, None, None, dacl, None) != 0:
             raise OSError(ctypes.get_last_error(), "cannot replace the DACL")
     finally:
         local_free(descriptor)

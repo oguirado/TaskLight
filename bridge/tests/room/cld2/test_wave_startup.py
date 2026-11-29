@@ -57,7 +57,12 @@ class WaveStartupTests(unittest.TestCase):
                 code = wave.main(["--manifest", "manifest.json"])
 
         self.assertEqual(popen.call_count if os.name != "nt" else len(launched), 1)
-        wrapper.send_signal.assert_called_once_with(signal.SIGTERM)
+        # POSIX forwards the caught signal verbatim. On Windows the wrappers sit
+        # in a fresh process group outside console routing, so the only graceful
+        # group-wide cancellation event is CTRL_BREAK_EVENT; Popen.send_signal
+        # would map SIGTERM onto TerminateProcess, which is not a graceful stop.
+        forwarded = signal.CTRL_BREAK_EVENT if os.name == "nt" else signal.SIGTERM
+        wrapper.send_signal.assert_called_once_with(forwarded)
         wrapper.wait.assert_called_once()
         self.assertEqual(code, 1)
         rows = json.loads(out.getvalue())["wave"]["lanes"]
@@ -65,5 +70,9 @@ class WaveStartupTests(unittest.TestCase):
             ("failed", "wrapper:SIGTERM", 128 + signal.SIGTERM),
             ("failed", "wrapper:SIGTERM", None),
         ])
-        self.assertEqual(handlers, {signal.SIGTERM: signal.SIG_DFL,
-                                    signal.SIGINT: signal.SIG_DFL})
+        expected_handlers = {signal.SIGTERM: signal.SIG_DFL,
+                             signal.SIGINT: signal.SIG_DFL}
+        if os.name == "nt":
+            # The wave also routes the console-break analogue on Windows.
+            expected_handlers[signal.SIGBREAK] = signal.SIG_DFL
+        self.assertEqual(handlers, expected_handlers)
