@@ -54,7 +54,7 @@ describe("U138p R41 Wall polish regressions", () => {
     expect(onOpenTask).not.toHaveBeenCalled();
   });
 
-  it("R41 the collapsed Messages entry is the only Wall chat route and survives refresh", () => {
+  it("R41 the rail-hidden Messages entry is the only Wall chat route and survives refresh", () => {
     const f = roomFixture(); f.rooms.set("demo", frozenPlan());
     const wallHost = document.createElement("div"), chatHost = document.createElement("div");
     document.body.append(wallHost, chatHost);
@@ -64,7 +64,9 @@ describe("U138p R41 Wall polish regressions", () => {
     cleanup.push(() => wall.destroy());
     taskCard(wallHost, "T01").click();
     expect(chatHost.getAttribute("data-open")).not.toBe("true");
-    const toggle = control(wallHost, "Messages (legacy)");
+    const toggle = wallHost.querySelector<HTMLButtonElement>(".messages-toggle")!;
+    // R83 FIX_NAV_PROD: Messages (legacy) is hidden from the rail; simulate the deep-link reveal.
+    expect(toggle.hidden).toBe(true); (toggle as HTMLElement).hidden = false;
     expect(toggle.getAttribute("aria-expanded")).toBe("false"); activate(toggle);
     expect(visibleText(wallHost)).toContain("Use your harness to message agents");
     expect(visibleText(wallHost)).not.toContain("Select a task on Wall for legacy chat");

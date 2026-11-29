@@ -136,12 +136,13 @@ function board(room: string): HTMLElement {
   if (document.querySelector(".app")?.getAttribute("data-workspace") !== room) workspace!.click();
   const app = document.querySelector<HTMLElement>(`.app[data-workspace="${room}"]`);
   expect(app).not.toBeNull();
-  if (app!.querySelector('section[aria-label="Agents"]') === null) {
+  // R83: the Wall strip shares the "Agents" label; select the board explicitly.
+  if (app!.getAttribute("data-view") !== "swarm") {
     const tab = app!.querySelector<HTMLButtonElement>('button[data-nav="swarm"]');
     expect(tab).not.toBeNull();
     tab!.click();
   }
-  const result = document.querySelector<HTMLElement>('section[aria-label="Agents"]');
+  const result = document.querySelector<HTMLElement>('section.swarm-view');
   expect(result).not.toBeNull();
   return result!;
 }

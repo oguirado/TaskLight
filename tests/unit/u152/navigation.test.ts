@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest";
 import { DESTINATIONS, assertFocusContract, assertPanelContract, key, mount, name, nav, navButtons } from "./helpers";
 
 describe("U152 AC1 destination order and shortcuts", () => {
+  // R83: one tablist Wall 1, Memory 2, Agents 3 (helpers still list Agents first).
+  const R83_ORDER = [["wall", "Wall", "1"], ["memory", "Memory", "2"], ["swarm", "Agents", "3"]] as const;
   it("AC1 keeps Wall, Memory, Agents in order with shortcuts 1, 2, 3 (R78 V4)", () => {
     const { host } = mount();
     const buttons = navButtons(host);
-    expect(buttons.map(button => button.dataset.nav)).toEqual(DESTINATIONS.map(([view]) => view));
-    expect(buttons.map(name)).toEqual(DESTINATIONS.map(([, label]) => label));
-    expect(buttons.map(button => button.getAttribute("aria-keyshortcuts"))).toEqual(DESTINATIONS.map(([, , shortcut]) => shortcut));
+    expect(buttons.map(button => button.dataset.nav)).toEqual(R83_ORDER.map(([view]) => view));
+    expect(buttons.map(name)).toEqual(R83_ORDER.map(([, label]) => label));
+    expect(buttons.map(button => button.getAttribute("aria-keyshortcuts"))).toEqual(R83_ORDER.map(([, , shortcut]) => shortcut));
     for (const button of buttons) expect(button.type).toBe("button");
   });
 

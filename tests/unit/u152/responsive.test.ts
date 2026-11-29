@@ -82,7 +82,8 @@ describe("U152 AC4 narrow navigation", () => {
     installAt(390);
     const { host, onView } = mount();
     disclosureFor(host)?.click();
-    expect(navButtons(host).map(button => button.dataset.nav)).toEqual(DESTINATIONS.map(([view]) => view));
+    // R83: Wall, Memory, Agents in one tablist (helpers still list Agents first).
+    expect(navButtons(host).map(button => button.dataset.nav)).toEqual(["wall", "memory", "swarm"]);
     for (const [view, label] of DESTINATIONS) {
       // Each selection can collapse the menu, so reacquire and reopen between operations.
       disclosureFor(host)?.click();

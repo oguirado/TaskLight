@@ -61,13 +61,13 @@ describe("U118 A1 / M1-M3 landing and lifecycle", () => {
     expect(deriveSwarmViewModel).toBeTypeOf("function"); expect(renderSwarmView).toBeTypeOf("function");
   });
   // A-R40: Wall is first/default and consumes selected-room agents, U138 M1/M2 and Oracle amendments supersede U118 M2/Amendment B §1.
-  it("A1 defaults to Agents as the first view and renders selected-room agents", () => {
+  it("A1 defaults to Wall as the first view and renders selected-room agents", () => {
     const h = start();
     const first = h.wallHost.querySelector<HTMLElement>('nav button, [role="navigation"] button');
-    // A-V1: Agents replaces Wall as the default.
-    expect(first ? accessibleName(first) : null).toBe("Agents");
-    expect(selected(h.wallHost)).toBe("swarm");
-    const strip = h.wallHost.querySelector<HTMLElement>(".swarm-view");
+    // R83 FIX_NAV_PROD: Wall is the default view.
+    expect(first ? accessibleName(first) : null).toBe("Wall");
+    expect(selected(h.wallHost)).toBe("wall");
+    const strip = h.wallHost.querySelector<HTMLElement>(".agent-strip");
     expect(strip).not.toBeNull();
     expect(text(strip!)).toContain("executor-a");
     expect(text(strip!)).not.toContain("work-executor");
@@ -86,9 +86,9 @@ describe("U118 A1 / M1-M3 landing and lifecycle", () => {
   });
   // A-R40: invalid initial values fall back to Wall; Agenda/Archive are valid, U138 M1 / Oracle amendments.
   it.each(["__proto__", "<img src=x onerror=alert(1)>", "", null, 7])(
-    "A1 Amendment B invalid initialView %j falls back to Agents", initialView => {
-      // A-V1: invalid initial views use the new default without changing its stable id.
-      const h = start({ initialView }); expect(selected(h.wallHost)).toBe("swarm"); expect(h.wallHost.querySelector(".swarm-view")).not.toBeNull();
+    "A1 Amendment B invalid initialView %j falls back to Wall", initialView => {
+      // R83 FIX_NAV_PROD: invalid initial views fall back to Wall.
+      const h = start({ initialView }); expect(selected(h.wallHost)).toBe("wall"); expect(h.wallHost.querySelector(".agent-strip")).not.toBeNull();
     });
   it("A1 navigates Swarm Wall Memory Swarm and replaces previous-room cards", () => {
     const h = start();
@@ -255,7 +255,9 @@ describe("U118 A4 A5 / M6-M7 passive text and legacy regression", () => {
     expect(h.chatHost.getAttribute("data-open")).not.toBe("true"); expect(h.post).not.toHaveBeenCalled();
   });
   it("A5 Messages legacy is initially collapsed and gives harness guidance when opened", () => {
-    const h = start(); const entry = control(h.wallHost, "Messages (legacy)");
+    const h = start(); const entry = h.wallHost.querySelector<HTMLButtonElement>(".messages-toggle")!;
+    // R83 FIX_NAV_PROD: Messages (legacy) is hidden from the rail; simulate the deep-link reveal.
+    expect(entry.hidden).toBe(true); (entry as HTMLElement).hidden = false;
     expect(entry.getAttribute("aria-expanded") ?? String(entry.closest("details")?.hasAttribute("open") ?? true)).toBe("false");
     expect(entry.closest('[role="tablist"]'), "Legacy access is secondary to primary view navigation").toBeNull();
     entry.click();

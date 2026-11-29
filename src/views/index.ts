@@ -246,14 +246,16 @@ function minExpiry(vm: WallMountVM): number | undefined {
 const ATT_ORDER: Record<string, number> = { now: 0, high: 1, low: 2, none: 3 };
 
 // R78 V4: Agenda, Diary and Archive stay renderable for deep links but leave navigation.
+// R83 FIX_NAV_PROD: Wall, Memory and Agents are the single primary tablist (Wall default).
 const VIEWS: [WallViewId, string][] = [
   ["wall", "Wall"],
   ["memory", "Memory"],
+  ["swarm", "Agents"],
 ];
 const VIEW_TITLES: Record<WallViewId, string> = {
   wall: "Wall", agenda: "Agenda", diary: "Diary", archive: "Archive", memory: "Memory", swarm: "Agents",
 };
-const DESTINATIONS: [WallViewId, string][] = [...VIEWS, ["swarm", "Agents"]];
+const DESTINATIONS: [WallViewId, string][] = [...VIEWS];
 
 function isOpenTask(t: unknown): boolean {
   if (!t || typeof t !== "object") return false;
@@ -348,7 +350,6 @@ export function mountWall(host: HTMLElement, vm: WallMountVM, handlers?: WallMou
   let wsHelpReturn: "new" | "guidance" = "new";
   let messagesOpen = false;
   let navigationOpen = false;
-  let moreOpen = true;
   let narrationOpen = false;
   const boardExpansions = new Map<string, Set<string>>();
   let messageTaskId: string | undefined;
@@ -381,6 +382,8 @@ export function mountWall(host: HTMLElement, vm: WallMountVM, handlers?: WallMou
   const messagesToggle = el(doc, "button", "messages-toggle", "Messages (legacy)");
   messagesToggle.type = "button";
   messagesToggle.setAttribute("aria-controls", `${instanceId}-messages`);
+  // R83 FIX_NAV_PROD: hidden legacy toggle (deep link only); code stays for tests.
+  messagesToggle.hidden = true;
 
   // Keep the single app root and its polite region attached across refreshes.
   const app = el(doc, "div", "app");
@@ -458,7 +461,6 @@ export function mountWall(host: HTMLElement, vm: WallMountVM, handlers?: WallMou
     | { kind: "workspace-help"; control: "new" | "guidance" | "heading" | "close" }
     | { kind: "swarm"; scope: string; identity: SwarmTaskIdentity; control: "metadata" | "task" | "detail" | "close" }
     | { kind: "board"; scope: string; id: string }
-    | { kind: "more" }
     | { kind: "narration" }
     | { kind: "task-title"; scope: string; view: string; taskVmId: string }
     | { kind: "phase-reset"; phaseId: string | null }
@@ -482,7 +484,6 @@ export function mountWall(host: HTMLElement, vm: WallMountVM, handlers?: WallMou
       if (elc.matches('.view[role="tabpanel"]')) return { kind: "view-panel", id: elc.id };
       if (elc.matches("button[data-wsid]")) return { kind: "workspace", id: elc.getAttribute("data-wsid") ?? "" };
       if (elc.matches(".swarm-lane, .swarm-task-bubble")) return { kind: "board", scope: swarmScope, id: elc.id };
-      if (elc.matches(".nav-more-toggle")) return { kind: "more" };
       if (elc.matches(".nav-narration-toggle")) return { kind: "narration" };
       if (elc.matches(".swarm-metadata-toggle, .swarm-task-open")) {
         const identity = swarmIdentity(elc);
@@ -531,8 +532,6 @@ export function mountWall(host: HTMLElement, vm: WallMountVM, handlers?: WallMou
         if (descriptor.scope !== swarmScope) return;
         target = [...host.querySelectorAll<HTMLElement>(".swarm-lane, .swarm-task-bubble")]
           .find(node => node.id === descriptor.id) ?? null;
-      } else if (descriptor.kind === "more") {
-        target = host.querySelector(".nav-more-toggle");
       } else if (descriptor.kind === "narration") {
         target = host.querySelector(".nav-narration-toggle");
       } else if (descriptor.kind === "swarm") {
@@ -674,13 +673,6 @@ export function mountWall(host: HTMLElement, vm: WallMountVM, handlers?: WallMou
     if (!btn || !host.contains(btn)) return;
     if (btn === navigationToggle) {
       setNavigationOpen(!navigationOpen);
-      return;
-    }
-    if (btn.classList.contains("nav-more-toggle")) {
-      moreOpen = !moreOpen;
-      btn.setAttribute("aria-expanded", String(moreOpen));
-      const panel = host.querySelector<HTMLElement>(".nav-secondary");
-      if (panel) panel.hidden = !moreOpen;
       return;
     }
     if (btn.classList.contains("nav-narration-toggle")) {
@@ -905,24 +897,7 @@ export function mountWall(host: HTMLElement, vm: WallMountVM, handlers?: WallMou
     tablist.setAttribute("aria-label", "Primary views");
     tablist.setAttribute("aria-orientation", "vertical");
     nav.appendChild(tablist);
-    const more = el(doc, "div", "nav-more");
-    const moreTrigger = el(doc, "button", "nav-more-toggle", "More");
-    moreTrigger.type = "button";
-    moreTrigger.setAttribute("aria-controls", `${instanceId}-more`);
-    moreTrigger.setAttribute("aria-expanded", String(moreOpen));
-    const secondary = el(doc, "div", "nav-secondary");
-    secondary.id = `${instanceId}-more`;
-    secondary.setAttribute("role", "group");
-    secondary.setAttribute("aria-label", "More");
-    secondary.hidden = !moreOpen;
-    const agentsNav = el(doc, "button", "nav-item", "Agents");
-    agentsNav.type = "button";
-    agentsNav.id = `${instanceId}-swarm-tab`;
-    agentsNav.setAttribute("aria-label", "Agents");
-    agentsNav.setAttribute("data-nav", "swarm");
-    agentsNav.setAttribute("aria-keyshortcuts", "3");
-    if (view === "swarm") agentsNav.setAttribute("aria-current", "page");
-    nav.prepend(agentsNav);
+    // R83 FIX_NAV_PROD: Agents is a normal tab in the same tablist; no More wrapper.
     const viewInTabs = VIEWS.some(([v]) => v === view);
     for (const [i, [vid, label]] of VIEWS.entries()) {
       const b = el(doc, "button", "nav-item");
@@ -946,9 +921,6 @@ export function mountWall(host: HTMLElement, vm: WallMountVM, handlers?: WallMou
       b.append(k);
       tablist.append(b);
     }
-    more.append(moreTrigger, secondary);
-    secondary.append(tablist);
-    nav.append(more);
     navigation.append(nav);
     const narration = el(doc, "div", "nav-narration");
     const narrationTrigger = el(doc, "button", "nav-narration-toggle", "Narration");
@@ -971,7 +943,7 @@ export function mountWall(host: HTMLElement, vm: WallMountVM, handlers?: WallMou
     };
     if (narrationOpen) showNarration();
     narration.append(narrationTrigger, narrationPanel);
-    secondary.append(narration);
+    navigation.append(narration);
     const keyboardHelp = el(doc, "p", "keyboard-help",
       "Keyboard: use arrow keys to move between primary views (one Tab stop). Tab moves between regions and their controls.");
     keyboardHelp.id = `${instanceId}-keyboard-help`;
@@ -1155,7 +1127,7 @@ export function mountWall(host: HTMLElement, vm: WallMountVM, handlers?: WallMou
     theme.setAttribute("type", "button");
     theme.setAttribute("aria-label", `Toggle theme: ${themeName}`);
     railStatus.appendChild(theme);
-    secondary.appendChild(railStatus);
+    navigation.appendChild(railStatus);
 
     const main = el(doc, "main", "main");
     // topbar
@@ -1328,13 +1300,14 @@ export function mountWall(host: HTMLElement, vm: WallMountVM, handlers?: WallMou
       section.setAttribute("aria-label", `Workspace guidance for ${guidance.room}`);
       section.style.minWidth = "0";
       section.style.overflowWrap = "anywhere";
-      section.appendChild(el(doc, "p", undefined, `Workspace: ${guidance.room}`));
       if (guidance.connected) section.appendChild(el(doc, "p", undefined, "Bridge connected"));
       if (guidance.saved) section.appendChild(el(doc, "p", undefined, "Saved progress; connection unavailable"));
       if (guidance.heading !== null) {
         const notice = el(doc, "div", "workspace-state");
-        notice.appendChild(el(doc, "h2", undefined, guidance.heading));
+        // R83: the single Workspace line lives inside the state notice so the
+        // heading, action and room read as one guidance block.
         notice.appendChild(el(doc, "p", undefined, `Workspace: ${guidance.room}`));
+        notice.appendChild(el(doc, "h2", undefined, guidance.heading));
         if (guidance.action === "Open workspace help" || guidance.action === "Check workspace connection setup") {
           const help = el(doc, "button", "workspace-help", guidance.action);
           help.type = "button";
@@ -1348,13 +1321,19 @@ export function mountWall(host: HTMLElement, vm: WallMountVM, handlers?: WallMou
         if (guidance.body) notice.appendChild(el(doc, "p", undefined, guidance.body));
         if (guidance.error) notice.appendChild(el(doc, "p", undefined, guidance.error));
         section.appendChild(notice);
+      } else {
+        // Healthy/heading-less guidance still names the room exactly once.
+        section.appendChild(el(doc, "p", undefined, `Workspace: ${guidance.room}`));
       }
       for (const item of guidance.notices) {
         const notice = el(doc, "div", "workspace-registration");
+        notice.setAttribute("aria-label", `Workspace guidance for ${guidance.room}: ${item.heading}`);
         notice.appendChild(el(doc, "h3", undefined, item.heading));
-        notice.appendChild(el(doc, "p", undefined, `Workspace: ${guidance.room}`));
         notice.appendChild(el(doc, "p", undefined, item.action));
         if (item.body) notice.appendChild(el(doc, "p", undefined, item.body));
+        // R83: each registration notice stays room-scoped without a second
+        // "Workspace:" line; the single line keeps the panel count at one.
+        notice.appendChild(el(doc, "p", undefined, `Room: ${guidance.room}`));
         section.appendChild(notice);
       }
       viewWrap.appendChild(section);

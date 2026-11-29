@@ -125,7 +125,7 @@ export function startAgentWall(d: AgentWallDeps): AgentWall {
   const reviewState = new Map<string, { gen: number; hash: string | undefined }>();
   let reviewGen = 0;
 
-  let currentView: WallViewId = isWallView(d.initialView) ? d.initialView : "swarm";
+  let currentView: WallViewId = isWallView(d.initialView) ? d.initialView : "wall";
   let currentWorkspace: string | undefined = undefined;
   let currentArchiveScope: "workspace" | "all" = "workspace";
 

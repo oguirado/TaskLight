@@ -48,9 +48,9 @@ describe("O7 navigation and lifecycle", () => {
   it("O7 wall ArrowRight activates/focuses memory and announces, then Home/End/ArrowLeft", () => {
     const reference = renderMemoryView(document, memory());
     const onView = vi.fn(); const { host, handle } = mount(wall({ view: "wall" }), { onView });
-    // R78 V4: only Wall and Memory are tabs; Agents is a nav button, legacy views have no nav entry.
-    expect(all(host, '[role="tablist"] [role="tab"]')).toHaveLength(2);
-    for (const view of ["wall", "memory"]) {
+    // R83 FIX_NAV_PROD: Wall, Memory and Agents are primary tabs; legacy views have no nav entry.
+    expect(all(host, '[role="tablist"] [role="tab"]')).toHaveLength(3);
+    for (const view of ["wall", "memory", "agents"]) {
       expect(tab(host, view).getAttribute("aria-selected")).toBe(String(view === "wall"));
     }
     expect(tab(host, "wall").getAttribute("aria-keyshortcuts")).toBe("1");
@@ -72,10 +72,10 @@ describe("O7 navigation and lifecycle", () => {
     handle.update(wall({ view: "wall" }));
     const first = tab(host, "wall"); expect(document.activeElement).toBe(first);
     expect(text(q(host, '[aria-live="polite"]'))).toMatch(/wall.*view/i);
-    key(first, "End"); expect(onView).toHaveBeenLastCalledWith("memory");
-    handle.update(wall({ view: "memory" }));
-    key(tab(host, "memory"), "ArrowLeft"); expect(onView).toHaveBeenLastCalledWith("wall");
-    // Agents is reached by digit 3, not by the tab arrow cycle.
+    key(first, "End"); expect(onView).toHaveBeenLastCalledWith("swarm");
+    handle.update(wall({ view: "swarm" }));
+    key(tab(host, "agents"), "ArrowLeft"); expect(onView).toHaveBeenLastCalledWith("memory");
+    // Agents is in the tab arrow cycle and also reached by digit 3.
     key(tab(host, "memory"), "3"); expect(onView).toHaveBeenLastCalledWith("swarm");
     // Legacy views stay renderable by deep link only.
     handle.update(wall({ view: "archive" }));

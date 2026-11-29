@@ -16,18 +16,18 @@ describe("B12 keyboard", () => {
     expect(spies.onView.mock.calls).toEqual([[view]]);
   });
 
-  // A-U152: vertical tabs retain the Left/Right shortcuts. R78 V4 has two tabs
-  // (Wall, Memory), so every arrow wraps to the other tab.
+  // A-U152: vertical tabs retain the Left/Right shortcuts. R83 has three tabs
+  // (Wall, Memory, Agents); from Wall, Right/Down to Memory, Left/Up/End wrap to Agents.
   it.each([
-    ["ArrowRight", "memory"], ["ArrowDown", "memory"], ["ArrowLeft", "memory"],
-    ["ArrowUp", "memory"], ["Home", "wall"], ["End", "memory"],
+    ["ArrowRight", "memory"], ["ArrowDown", "memory"], ["ArrowLeft", "swarm"],
+    ["ArrowUp", "swarm"], ["Home", "wall"], ["End", "swarm"],
   ] as const)("tab %s selects and focuses %s", (value, view) => {
     const { host, handle, spies } = mountSpied(vm({ view: "wall" }));
     const button = host.querySelector<HTMLButtonElement>('button[data-nav="wall"]')!;
     button.focus();
     expect(key(button, value).defaultPrevented).toBe(true);
     expect(spies.onView).toHaveBeenCalledExactlyOnceWith(view);
-    handle.update(vm({ view }));
+    handle.update(vm({ view: view as ViewId })); // the wall also accepts "swarm" (WallViewId)
     const selected = host.querySelector<HTMLButtonElement>(`button[data-nav="${view}"]`)!;
     expect(document.activeElement).toBe(selected);
     expect(selected.tabIndex).toBe(0);

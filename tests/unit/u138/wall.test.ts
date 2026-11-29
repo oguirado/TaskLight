@@ -61,23 +61,30 @@ function navigate(value: unknown): void {
   expect(observed.handlers?.onView).toBeTypeOf("function");
   Reflect.apply(observed.handlers!.onView!, undefined, [value]);
 }
-// A-V1: fresh and invalid initial views land on Agents.
+// R83 FIX_NAV_PROD: fresh and invalid initial views land on Wall.
 function expectLanding(root: HTMLElement, view = "wall"): void { expect(selected(root)).toBe(view); }
+// R83 FIX_NAV_PROD: the Messages (legacy) toggle is hidden from the rail; simulate the deep-link reveal.
+function legacyEntry(root: ParentNode): HTMLButtonElement {
+  const entry = root.querySelector<HTMLButtonElement>(".messages-toggle")!;
+  expect(entry, "Messages (legacy) code must be kept").not.toBeNull();
+  expect(entry.hidden, "Messages (legacy) is hidden from the rail").toBe(true);
+  (entry as HTMLElement).hidden = false;
+  return entry!;
+}
 
 describe("U138 A1 / M1 navigation", () => {
-  it("A1 fresh startup selects Agents before the ordered secondary views", () => {
-    const h = start(); expectLanding(h.wallHost, "swarm");
+  it("A1 fresh startup selects Wall before the other primary views", () => {
+    const h = start(); expectLanding(h.wallHost, "wall");
     const tabs = [...h.wallHost.querySelectorAll<HTMLElement>('[role="tablist"] [role="tab"]')];
-    expect(tabs.map(accessibleName)).toEqual(DESTINATIONS.slice(0, 2));
-    const secondary = control(h.wallHost, "Swarm"); expect(secondary.closest('[role="tablist"]')).toBeNull();
-    // A-V1: the Agents destination now precedes the secondary Wall tabs.
-    expect(secondary.compareDocumentPosition(tabs[0]!) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    expect(tabs.map(accessibleName)).toEqual(["Wall", "Memory", "Agents"]);
+    expect(tabs[2]!.getAttribute("data-nav")).toBe("swarm");
+    expect(tabs[2]!.closest('[role="tablist"]')).not.toBeNull();
   });
   it.each(DESTINATIONS)("A1 explicit initialView %s is accepted by both validators", name => {
     const h = start({ initialView: name.toLowerCase() }); expect(selected(h.wallHost)).toBe(name.toLowerCase());
   });
   it.each([undefined, null, "", "invalid", "__proto__", "constructor", "toString", HOSTILE, 7, {}])(
-    "A1 invalid or absent initialView %j falls back to Agents", initialView => { expectLanding(start({ initialView }).wallHost, "swarm"); });
+    "A1 invalid or absent initialView %j falls back to Wall", initialView => { expectLanding(start({ initialView }).wallHost, "wall"); });
   it.each(DESTINATIONS)("A1 %s click, shortcut and advertised shortcut agree", name => {
     const h = start({ initialView: "wall" }), index = DESTINATIONS.indexOf(name);
     let target = control(h.wallHost, name); expect(target.getAttribute("aria-keyshortcuts")).toBe(String(index + 1));
@@ -86,12 +93,12 @@ describe("U138 A1 / M1 navigation", () => {
     key(document.body, String(index + 1)); expect(selected(h.wallHost)).toBe(name.toLowerCase());
     expect(h.post).not.toHaveBeenCalled(); expect(h.wall.selection()).toBeNull();
   });
-  it("A1 primary End/Home/arrows select Memory/Wall and restore focused tabs", () => {
+  it("A1 primary End/Home/arrows cycle Wall, Memory and Agents and restore focused tabs", () => {
     const h = start({ initialView: "wall" });
-    for (const [value, expected] of [["End", "Memory"], ["ArrowRight", "Wall"], ["ArrowLeft", "Memory"], ["Home", "Wall"]]) {
+    for (const [value, expected, id] of [["End", "Agents", "swarm"], ["ArrowRight", "Wall", "wall"], ["ArrowLeft", "Agents", "swarm"], ["Home", "Wall", "wall"]] as const) {
       const current = h.wallHost.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')!;
       current.focus(); key(current, value!);
-      expect(selected(h.wallHost)).toBe(expected!.toLowerCase()); expect(accessibleName(document.activeElement as HTMLElement)).toBe(expected);
+      expect(selected(h.wallHost)).toBe(id); expect(accessibleName(document.activeElement as HTMLElement)).toBe(expected);
     }
     key(document.body, "3"); expect(selected(h.wallHost)).toBe("swarm");
   });
@@ -359,7 +366,7 @@ describe("U138 A4 A5 / M7 hostile values and negative controls", () => {
   it("M7 Models and collapsed legacy guidance remain available without activating chat", () => {
     const open = vi.fn(), h = start({ initialView: "wall", onOpenModels: open });
     const trigger = models(h.wallHost); trigger.click(); expect(open).toHaveBeenCalledExactlyOnceWith(trigger);
-    const entry = control(h.wallHost, "Messages (legacy)"); expect(entry.getAttribute("aria-expanded")).toBe("false");
+    const entry = legacyEntry(h.wallHost); expect(entry.getAttribute("aria-expanded")).toBe("false");
     entry.click(); expect(visibleText(h.wallHost)).toContain("Use your harness to message agents");
     expect(h.chatHost.getAttribute("data-open")).not.toBe("true"); expect(h.post).not.toHaveBeenCalled();
   });
@@ -368,7 +375,7 @@ describe("U138 A4 A5 / M7 hostile values and negative controls", () => {
     const h = start({ initialView: "wall" }); taskCard(h.wallHost, "T01").click();
     expect(h.wall.selection()).toBeNull();
     expect(h.chatHost.getAttribute("data-open")).not.toBe("true");
-    control(h.wallHost, "Messages (legacy)").click(); control(h.wallHost, "Open task messages").click();
+    legacyEntry(h.wallHost).click(); control(h.wallHost, "Open task messages").click();
     expect(h.wall.selection()).toEqual({ room: "demo", taskId: "T01", assignee: "executor-b" });
     expect(h.chatHost.getAttribute("data-open")).toBe("true"); expect(h.post).not.toHaveBeenCalled();
   });

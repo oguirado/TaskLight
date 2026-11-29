@@ -297,10 +297,15 @@ describe("U125 A6 hostile text, help focus and announcements", () => {
     } finally { observer.disconnect(); }
   });
   // A-V1: the swarm navigation label is now Agents.
+  // R83: Messages (legacy) is hidden from the rail (deep link only); code stays.
   it("M6 guidance leaves existing landing navigation, Models and Messages (legacy) available", async () => {
     const h = mount({ view: "wall" }); await flush();
     expect(h.wallHost.querySelector(".app")?.getAttribute("data-view")).toBe("wall");
-    for (const label of ["Wall", "Memory", "Agents", "Models", "Messages (legacy)", "New workspace"]) control(h.wallHost, label);
+    for (const label of ["Wall", "Memory", "Agents", "Models", "New workspace"]) control(h.wallHost, label);
+    const legacy = h.wallHost.querySelector<HTMLElement>(".messages-toggle");
+    expect(legacy, "Messages (legacy) code is kept").not.toBeNull();
+    expect(legacy!.hidden || legacy!.getAttribute("aria-hidden") === "true"
+      || (legacy! as HTMLElement).style.display === "none").toBe(true);
     expect(h.wallHost.querySelector('textarea,input:not([type="hidden"]),[contenteditable="true"]')).toBeNull();
     expect(h.chatHost.getAttribute("data-open")).toBe("false");
   });

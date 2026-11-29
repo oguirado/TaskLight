@@ -303,7 +303,9 @@ describe("U118 A4 A5 / M6 M7 hosted labels and legacy access", () => {
     await boot(); await hello("ONLY_ON_DEVICE"); expect(text(rail())).toContain("Cloud blocked by room policy"); noCloudReady(rail()); noWritesOrGeneration();
   });
   it("A5 Messages legacy gates access and preserves existing chat and liaison", async () => {
-    await boot(); await hello("PREFER_ON_DEVICE"); const legacy = control(H.wallDeps!.wallHost, "Messages (legacy)");
+    await boot(); await hello("PREFER_ON_DEVICE"); const legacy = H.wallDeps!.wallHost.querySelector<HTMLButtonElement>(".messages-toggle")!;
+    // R83 FIX_NAV_PROD: Messages (legacy) is hidden from the rail; simulate the deep-link reveal.
+    expect(legacy.hidden).toBe(true); (legacy as HTMLElement).hidden = false;
     expect(legacy.getAttribute("aria-expanded") ?? String(legacy.closest("details")?.open ?? true)).toBe("false");
     expect(legacy.closest('[role="tablist"]')).toBeNull();
     legacy.click(); expect(legacy.closest("details")?.open ?? (legacy.getAttribute("aria-expanded") === "true")).toBe(true);

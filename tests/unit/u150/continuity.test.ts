@@ -270,7 +270,10 @@ describe("U150 A7 negative control: delegated card-to-chat routing stays removed
 
   it("A7 Messages (legacy) still opens the selected fallback task explicitly", () => {
     const onOpenTask = vi.fn(), vm = fallbackVM(), h = mount(vm, { onOpenTask });
-    const messages = button(h.host, "Messages (legacy)");
+    const messages = h.host.querySelector<HTMLButtonElement>(".messages-toggle")!;
+    expect(messages, "Fixture precondition: legacy messages code is kept").not.toBeNull();
+    // R83 FIX_NAV_PROD: Messages (legacy) is hidden from the rail; simulate the deep-link reveal.
+    expect(messages.hidden).toBe(true); (messages as HTMLElement).hidden = false;
     expect(messages.getAttribute("aria-expanded")).toBe("false");
     activate(messages); activate(button(h.host, "Open task messages"));
     expect(onOpenTask).toHaveBeenCalledTimes(1);

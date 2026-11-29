@@ -26,31 +26,33 @@ function banner(root: HTMLElement, reason?: string): HTMLElement {
 }
 
 describe("V1 M1 default and secondary navigation", () => {
+  // R83: Wall is the default; Agents is a normal tab in the same tablist.
   it("M1 fresh controller mount selects swarm and labels it Agents", () => {
     const wall = integrated();
-    expect(wall.host.querySelector(".app")?.getAttribute("data-view"), "Negative control: Wall must no longer be the default").toBe("swarm");
+    expect(wall.host.querySelector(".app")?.getAttribute("data-view"), "R83: Wall is the default").toBe("wall");
     const agents = control(wall.host, "Agents");
     expect(agents.getAttribute("data-nav")).toBe("swarm");
+    agents.click();
+    expect(wall.host.querySelector(".app")?.getAttribute("data-view")).toBe("swarm");
     expect(visibleText(wall.host)).toContain("z-lead");
   });
 
   it("M1 More exposes Wall and Memory; Models and narration remain reachable (R78 V4)", () => {
-    const wall = mounted(); const trigger = more(wall.host);
-    // A labelled group or the controlled disclosure panel is enough; no menu tag/class is prescribed.
-    const controlled = trigger.getAttribute("aria-controls");
-    const group = (controlled ? document.getElementById(controlled) : null) ?? trigger.closest("details") ??
-      [...wall.host.querySelectorAll<HTMLElement>('[aria-label="More"],[role="group"],[role="menu"]')]
-        .find(n => n.contains(trigger) || /Wall/.test(text(n)));
-    expect(group, "M1 secondary navigation belongs to More").toBeTruthy();
-    for (const label of ["Wall", "Memory"]) {
+    const wall = mounted();
+    // R83: no More wrapper; Wall, Memory, Agents are one visible tablist.
+    expect(wall.host.querySelector(".nav-more-toggle")).toBeNull();
+    expect(wall.host.querySelector(".nav-secondary")).toBeNull();
+    const group = wall.host.querySelector<HTMLElement>('[role="tablist"]');
+    expect(group, "M1 primary navigation is a single tablist").not.toBeNull();
+    for (const label of ["Wall", "Memory", "Agents"]) {
       const destination = control(wall.host, label);
-      expect(group!.contains(destination), `M1 ${label} is in the More group`).toBe(true);
+      expect(group!.contains(destination), `M1 ${label} is in the primary tablist`).toBe(true);
     }
     expect(control(wall.host, "Models"), "M1 Models remains reachable").toBeDefined();
     expect([...wall.host.querySelectorAll<HTMLElement>('button,summary,[role="button"],a[href]')]
       .some(n => visible(n) && /narrat/i.test(name(n))), "M1 narration remains reachable").toBe(true);
-    for (const [id, label] of [["wall", "Wall"], ["memory", "Memory"]] as const) {
-      more(wall.host); control(wall.host, label).click();
+    for (const [id, label] of [["wall", "Wall"], ["memory", "Memory"], ["swarm", "Agents"]] as const) {
+      control(wall.host, label).click();
       expect(wall.host.querySelector(".app")?.getAttribute("data-view")).toBe(id);
     }
   });

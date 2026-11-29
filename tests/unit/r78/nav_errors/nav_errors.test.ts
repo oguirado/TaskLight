@@ -97,9 +97,9 @@ const navTabs = (root: ParentNode) =>
 describe("R78 V4 legacy views hidden from navigation", () => {
   it("V4 nav exposes only Wall and Memory tabs plus Agents", () => {
     const { host } = mountWallVM();
-    expect(navTabs(host).map((b) => b.getAttribute("data-nav"))).toEqual(["wall", "memory"]);
-    expect(navTabs(host).map((b) => b.querySelector(".nav-label")?.textContent)).toEqual(["Wall", "Memory"]);
-    expect(host.querySelector('button[data-nav="swarm"]')?.textContent).toBe("Agents");
+    expect(navTabs(host).map((b) => b.getAttribute("data-nav"))).toEqual(["wall", "memory", "swarm"]);
+    expect(navTabs(host).map((b) => b.querySelector(".nav-label")?.textContent)).toEqual(["Wall", "Memory", "Agents"]);
+    expect(host.querySelector('button[data-nav="swarm"] .nav-label')?.textContent).toBe("Agents");
     for (const legacy of ["agenda", "diary", "archive"]) {
       expect(host.querySelector(`button[data-nav="${legacy}"]`), `${legacy} must not offer a nav button`).toBeNull();
     }
@@ -131,7 +131,7 @@ describe("R78 V4 legacy views hidden from navigation", () => {
   });
 
   it("V4 legacy deep link keeps exactly one tabbable tab on Wall", () => {
-    for (const view of ["agenda", "diary", "archive", "swarm"] as const) {
+    for (const view of ["agenda", "diary", "archive"] as const) {
       const { host } = mountWallVM({ view });
       const tabbable = navTabs(host).filter((b) => b.tabIndex === 0);
       expect(tabbable, `deep link ${view}`).toHaveLength(1);
