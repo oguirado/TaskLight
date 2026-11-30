@@ -103,6 +103,13 @@
   color: var(--c-text-3);
   font-size: var(--fs-2);
 }
+/* Phases without tasks share this single muted line instead of bare headings. */
+.phase-empty {
+  color: var(--c-text-3);
+  font-size: var(--fs-2);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
 .phase-tasks {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -144,11 +151,35 @@
 }
 .nano-verdict {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--sp-2);
   align-items: baseline;
+  min-inline-size: 0;
 }
+/* Health chip: short plain words that never split mid-word on a narrow Wall. */
 .verdict-badge {
+  flex: 0 0 auto;
+  display: inline-block;
+  max-inline-size: 100%;
+  padding: var(--sp-1) var(--sp-2);
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-pill);
+  background-color: var(--c-surface-2);
   color: var(--c-text-1);
+  font-size: var(--fs-1);
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: keep-all;
+  hyphens: none;
+}
+.verdict-badge[data-verdict="on_track"] {
+  color: var(--c-st-done);
+}
+.verdict-badge[data-verdict="drift"] {
+  color: var(--c-st-waiting);
+}
+.verdict-badge[data-verdict="needs_user"] {
+  color: var(--c-primary-ink);
 }
 .verdict-reason {
   color: var(--c-text-2);

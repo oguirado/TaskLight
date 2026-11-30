@@ -54,6 +54,13 @@ import { mountLiaisonPanel } from "../../src/agentsui/liaison_panel";
 import type { LiaisonPanelHandle } from "../../src/agentsui/liaison_panel";
 import { isPlaceholderConfig } from "../../src/app/firebase-config.public";
 import { readHostEnv } from "../../src/app/index";
+import {
+  bootButtonClass,
+  deviceDownloadText,
+  isShareStoppedCode,
+  renderShareStoppedNotice,
+  resolveDevicePhase,
+} from "../../src/app/shell_helpers";
 import { renderHostState } from "../../src/app/ui";
 import type { Clock, FirebasePorts, HybridPort, HostState, RuntimePort, WallPortState } from "../../src/app/types";
 import type { ModelFactory } from "../../src/ai/types";
@@ -226,13 +233,32 @@ googleBtn.addEventListener("click", (ev) => {
 });
 const deviceBtn = document.createElement("button");
 deviceBtn.type = "button";
-deviceBtn.className = "boot-btn";
+// U94 L4: sign-in is the only primary action; the device download is secondary
+// and reports its own progress/result on a short status line next to it.
+deviceBtn.className = bootButtonClass("secondary");
 deviceBtn.textContent = "Download device model";
+const deviceStatus = document.createElement("span");
+deviceStatus.className = "boot-status";
+deviceStatus.id = "boot-device-status";
+deviceStatus.setAttribute("role", "status");
+deviceStatus.setAttribute("aria-live", "polite");
+deviceStatus.hidden = true;
+deviceBtn.setAttribute("aria-describedby", deviceStatus.id);
+let deviceRequested = false;
+const renderDeviceStatus = (): void => {
+  const text = deviceDownloadText(resolveDevicePhase(deviceModelState, deviceRequested));
+  if (deviceStatus.textContent === text) return;
+  deviceStatus.textContent = text;
+  deviceStatus.hidden = text === "";
+};
 deviceBtn.addEventListener("click", (ev) => {
+  deviceRequested = true;
+  renderDeviceStatus();
   void onUserActivation(ev.isTrusted);
 });
 controls.appendChild(googleBtn);
 controls.appendChild(deviceBtn);
+controls.appendChild(deviceStatus);
 // U42: with the placeholder Firebase config the buttons cannot do anything (no Firebase
 // project), so they are not shown; the "Gemini Nano: checking…" status line stays.
 const SHOW_BOOT_CONTROLS = WIRE_REAL;
@@ -626,16 +652,31 @@ if (extId !== null || shareMode || WIRE_REAL) {
     const kind = linkStateKind();
     return kind === "linked" || kind === "resyncing" || kind === null;
   };
-  const currentRoomSource = (): RoomSource => selectRoomSource({
-    shareRoom: shareMode ? shareRoomName : null,
-    extensionConnected: extensionConnectedNow(),
-    readerLive,
-    cloudRoomCount,
-    user: cloudUser,
-    elapsedMs: Date.now() - loadStartedAt,
-  });
+  const currentRoomSource = (): RoomSource => {
+    // A share link is always a read-only cloud view: never advertise the extension.
+    if (shareMode) {
+      // Still a share page while connecting or after the owner stopped it: never the welcome card.
+      return { kind: "share", room: shareRoomName ?? "" };
+    }
+    return selectRoomSource({
+      shareRoom: null,
+      extensionConnected: extensionConnectedNow(),
+      readerLive,
+      cloudRoomCount,
+      user: cloudUser,
+      elapsedMs: Date.now() - loadStartedAt,
+    });
+  };
+  // U94 L4: a share the owner stopped or removed keeps the banner area and
+  // explains why the page stays empty and read-only.
+  let shareStopped = false;
   const renderShareBannerNow = (): void => {
-    if (!shareMode || shareRoomName === null) return;
+    if (!shareMode) return;
+    if (shareStopped) {
+      shareBannerHost.replaceChildren(renderShareStoppedNotice(document));
+      return;
+    }
+    if (shareRoomName === null) return;
     shareBannerHost.replaceChildren(renderShareBanner(document, shareRoomName));
   };
   const stopReader = (): void => {
@@ -671,6 +712,14 @@ if (extId !== null || shareMode || WIRE_REAL) {
         onState: (state) => {
           readerLive = state.kind === "live";
           if (state.kind === "live") cloudRoomCount = state.rooms.length;
+          if (shareMode && state.kind === "error" && isShareStoppedCode(state.code)) {
+            shareStopped = true;
+            renderShareBannerNow();
+          }
+          if (shareMode && state.kind === "live" && shareStopped) {
+            shareStopped = false;
+            renderShareBannerNow();
+          }
           refreshWall();
         },
       },
@@ -1226,6 +1275,7 @@ renderSheet();
 if (!isPlaceholderConfig(env.firebaseConfig)) {
   void boot(env, fbPorts, hyPort, (s: HostState) => {
     deviceModelState = "deviceModel" in s ? s.deviceModel : undefined;
+    renderDeviceStatus();
     renderHostState(stateRoot, s);
   }, { onAuth: (info) => { onCloudAuth(info); } });
 }

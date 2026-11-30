@@ -50,6 +50,8 @@ bash tests/secret_scan/run.sh   # oracle: planted fake secrets must be caught
 bash tools/secret_scan.sh       # must report 0 findings before any push
 ```
 
+Judging the project? Start with [docs/JUDGES.md](docs/JUDGES.md).
+
 ## Share a room live (cloud rooms)
 
 Cloud rooms keep the local path as it is and add one optional hop: the Wall also writes the events it accepts to your own Firebase account, so the same room opens in any browser where you sign in with Google. A share link makes one room readable, read-only, by anyone holding the link.

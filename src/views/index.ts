@@ -335,6 +335,49 @@ function stepTimeText(at: unknown): string {
   return at;
 }
 
+/** R94 L1: verdict kinds read as short human labels, never raw snake_case. */
+const VERDICT_LABEL: Readonly<Record<string, string>> = {
+  on_track: "On track",
+  drift: "Drift",
+  needs_user: "Review request",
+};
+
+export function verdictLabel(kind: unknown): string {
+  if (typeof kind === "string" && Object.prototype.hasOwnProperty.call(VERDICT_LABEL, kind)) {
+    return VERDICT_LABEL[kind] as string;
+  }
+  return "";
+}
+
+/** R94 L1 variant B: first-run welcome card, shown only while no room exists. */
+function renderWelcomeCard(doc: Document, titleId: string): HTMLElement {
+  const card = el(doc, "section", "welcome");
+  card.setAttribute("aria-labelledby", titleId);
+  const title = el(doc, "h2", "welcome-title", "TaskLight: a live wall for your AI coding agents");
+  title.id = titleId;
+  card.appendChild(title);
+  card.appendChild(el(doc, "p", "welcome-lede",
+    "Agents plan, claim and hand off work through MCP; this wall paints it live."));
+  const steps = el(doc, "ol", "welcome-steps");
+  const addStep = (text: string): HTMLElement => {
+    const item = el(doc, "li", "welcome-step");
+    const body = el(doc, "span", "welcome-step-text", text);
+    item.appendChild(body);
+    steps.appendChild(item);
+    return body;
+  };
+  addStep("Sign in to see your cloud rooms");
+  const connect = addStep("Or connect this computer: install the TaskLight Connector and the bridge");
+  const start = el(doc, "a", "welcome-link", "Start here");
+  start.setAttribute("href", "https://github.com/oguirado/TaskLight#start-here");
+  start.setAttribute("target", "_blank");
+  start.setAttribute("rel", "noopener");
+  connect.append(" ", start);
+  addStep("Open a share link to watch someone's room read-only");
+  card.appendChild(steps);
+  return card;
+}
+
 let mountSeq = 0;
 
 export function mountWall(host: HTMLElement, vm: WallMountVM, handlers?: WallMountHandlers): WallMountHandle;
@@ -919,7 +962,8 @@ export function mountWall(host: HTMLElement, vm: WallMountVM, handlers?: WallMou
       tablist.append(b);
     }
     navigation.append(nav);
-    const keyboardHelp = el(doc, "p", "keyboard-help",
+    // R94 L1: the guidance stays in the accessibility tree, out of the visual rail.
+    const keyboardHelp = el(doc, "p", "keyboard-help visually-hidden",
       "Keyboard: use arrow keys to move between primary views (one Tab stop). Tab moves between regions and their controls.");
     keyboardHelp.id = `${instanceId}-keyboard-help`;
     tablist.setAttribute("aria-describedby", keyboardHelp.id);
@@ -1303,8 +1347,9 @@ export function mountWall(host: HTMLElement, vm: WallMountVM, handlers?: WallMou
       section.setAttribute("aria-label", `Workspace guidance for ${guidance.room}`);
       section.style.minWidth = "0";
       section.style.overflowWrap = "anywhere";
-      if (guidance.connected) section.appendChild(el(doc, "p", undefined, "Bridge connected"));
-      if (guidance.saved) section.appendChild(el(doc, "p", undefined, "Saved progress; connection unavailable"));
+      // R94: connection and room read as one muted status line (styling only; wording is a contract).
+      if (guidance.connected) section.appendChild(el(doc, "p", "room-source-status", "Bridge connected"));
+      if (guidance.saved) section.appendChild(el(doc, "p", "room-source-status", "Saved progress; connection unavailable"));
       if (guidance.heading !== null) {
         const notice = el(doc, "div", "workspace-state");
         // R83: the single Workspace line lives inside the state notice so the
@@ -1326,7 +1371,7 @@ export function mountWall(host: HTMLElement, vm: WallMountVM, handlers?: WallMou
         section.appendChild(notice);
       } else {
         // Healthy/heading-less guidance still names the room exactly once.
-        section.appendChild(el(doc, "p", undefined, `Workspace: ${guidance.room}`));
+        section.appendChild(el(doc, "p", "room-source-status", `Workspace: ${guidance.room}`));
       }
       for (const item of guidance.notices) {
         const notice = el(doc, "div", "workspace-registration");
@@ -1343,7 +1388,14 @@ export function mountWall(host: HTMLElement, vm: WallMountVM, handlers?: WallMou
     }
 
     // ---- view content ----
-    if (view === "wall" && input.swarm !== undefined) {
+    // R94 L1: a first-time visitor sees what TaskLight is until a room exists.
+    // Not on a share link: that page already says which room it shows.
+    const welcome = view === "wall" && workspaces.length === 0 && roomSource?.kind !== "share";
+    if (welcome) {
+      viewWrap.appendChild(renderWelcomeCard(doc, `${instanceId}-welcome-title`));
+    }
+    // The welcome card already explains how to get rooms; skip the empty Agents box under it.
+    if (view === "wall" && input.swarm !== undefined && !(welcome && input.swarm.agents.length === 0)) {
       viewWrap.appendChild(renderAgentStrip(doc, input.swarm, roomSource));
     }
     if (view === "swarm") {

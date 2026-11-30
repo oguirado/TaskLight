@@ -32,7 +32,9 @@ const CALL_TIMEOUT_MS = 20_000;
 const SWARM = "cloud-rooms";
 const PLAN_TEMPLATE = "web-app";
 const PLAN_TITLE = "Ship cloud rooms";
-const DECISION = "Cloud rooms: mirror only PREFER_ON_DEVICE rooms";
+const DECISION = "Only rooms marked shareable are copied to the cloud. Private rooms, and every evidence file path, stay on this computer.";
+const ARCHITECTURE = "Agents talk to TaskLight through MCP. The local bridge keeps the room log; the Wall paints it live and copies shareable rooms to Firestore so a share link can show them read-only.";
+const CONSTRAINTS = "Writes go out in batches of at most 100. A revoked share link stops working at once. Nothing private is sent to the cloud.";
 const ROOM_RE = /^[a-z0-9][a-z0-9-]{0,47}$/;
 const BEAT_NOTE_MAX = 240;
 const LINGER_INTERVAL_MS = 10_000;
@@ -45,6 +47,7 @@ const MUTATING_TOOLS = new Set([
   "activity_beat",
   "agent_lifecycle",
   "plan_create",
+  "plan_phase",
   "task_add",
   "task_update",
   "task_claim",
@@ -273,7 +276,10 @@ class DryRoomClient {
       case "plan_create":
         return this.createPlan(args);
       case "plan_get":
-        return { ok: true, tasks: this.tasks.map(cloneTask) };
+        return { ok: true, plan: { rev: this.planRev ?? 1 }, tasks: this.tasks.map(cloneTask) };
+      case "plan_phase":
+        this.planRev = (this.planRev ?? 1) + 1;
+        return { ok: true, phase: args.phase, rev: this.planRev };
       case "task_claim": {
         const task = this.task(args.task_id);
         if (task === undefined) return refuse("unknown_task", `no task ${String(args.task_id)}`);
@@ -581,7 +587,21 @@ async function runScenario(options) {
     const mirrorId = taskIdFor(created, "mirror", projection, 1);
     const reviewId = taskIdFor(created, "review", projection, 2);
 
+    await planner.call("memory_set", { section: "architecture", text: ARCHITECTURE, base_rev: 0 });
     await planner.call("memory_set", { section: "decisions", text: DECISION, base_rev: 0 });
+    await planner.call("memory_set", { section: "constraints", text: CONSTRAINTS, base_rev: 0 });
+
+    // The plan moves to the phase the agents are working in, so the Wall highlights it.
+    const advancePhase = async (who, phase) => {
+      try {
+        const current = await who.call("plan_get", {});
+        const rev = current?.plan?.rev;
+        if (Number.isSafeInteger(rev)) await who.call("plan_phase", { phase, base_rev: rev });
+      } catch (error) {
+        console.log(`${who.name.padEnd(8)} plan_phase     skipped (${error?.code ?? error?.message ?? "error"})`);
+      }
+    };
+    await advancePhase(planner, "build");
 
     // 2. Builder: take task 1 to done through its microtasks, then claim task 2 and keep it active.
     await builder.deploy();
@@ -613,16 +633,29 @@ async function runScenario(options) {
     }
 
     // 3. Reviewer: take task 3, hand the review to builder, record the verdict.
+    await advancePhase(planner, "verify");
     await reviewer.deploy();
     await reviewer.beat("Deployed, picking up the review", { task_id: reviewId });
-    await reviewer.call("task_claim", { task_id: reviewId });
+    const reviewClaim = await reviewer.call("task_claim", { task_id: reviewId });
     await reviewer.beat("Reading the mirror diff", { task_id: reviewId });
+    const reviewTask = await readTask(reviewer, reviewId);
+    const reviewMicro = microtaskIds(reviewTask)[0];
     await reviewer.call("room_send", {
       to: "builder",
       act: "handoff",
       text: "Reviewing the mirror queue now: keep the write batch at 100 and never mirror an ONLY_ON_DEVICE room.",
     });
     await reviewer.beat("Handed the mirror review to the builder", { task_id: reviewId });
+    if (reviewMicro !== undefined) {
+      await reviewer.call("microtask_set", {
+        id: reviewMicro,
+        state: "done",
+        outcome: "Mirror diff read: batching and privacy rules hold",
+        evidence: [path.join(REPO_ROOT, "src/cloud/room_mirror.ts")],
+        ...claimFence(reviewClaim),
+      });
+      await reviewer.beat("Review read; recording the verdict", { task_id: reviewId, micro_id: reviewMicro });
+    }
     await reviewer.call("unit_decide", {
       task_id: reviewId,
       verdict: "ADMIT",

@@ -3,7 +3,12 @@ const KEY = "tasklight.theme";
 
 export function readTheme(): Theme {
   try {
-    return globalThis.localStorage?.getItem(KEY) === "dark" ? "dark" : "light";
+    const stored = globalThis.localStorage?.getItem(KEY);
+    if (stored === "dark" || stored === "light") return stored;
+  } catch { /* blocked storage: fall through to the system setting */ }
+  // No explicit choice yet: follow the system setting.
+  try {
+    return globalThis.matchMedia?.("(prefers-color-scheme: dark)")?.matches === true ? "dark" : "light";
   } catch { return "light"; }
 }
 

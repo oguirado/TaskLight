@@ -726,7 +726,7 @@ export function startAgentWall(d: AgentWallDeps): AgentWall {
     if (isWall || isAgents || cacheable) {
       // Preserve liveness in legacy hosts; this never certifies workspace connection.
       // R90: a live cloud or share reader is the feed; beats still age out after 90 s.
-      const cloudFeed = roomSource?.kind === "cloud" || (roomSource?.kind === "share" && roomSource.room === workspace);
+      const cloudFeed = roomSource?.kind === "cloud" || (roomSource?.kind === "share" && roomSource.room !== "" && roomSource.room === workspace);
       const activityConnected = cloudFeed ? true : d.workspaceStatus !== undefined ? connected : link.state === undefined
         || readPort(() => link.state?.(), value => value != null && typeof value === "object"
           && typeof value.kind === "string")?.kind === "linked";
@@ -915,6 +915,10 @@ export function startAgentWall(d: AgentWallDeps): AgentWall {
   const render = (): void => {
     try { renderContent(); } finally { notifySelection(); }
   };
+  // R94: the Online/Offline line follows the browser at once, not only on the next refresh.
+  const win = wallHost.ownerDocument.defaultView;
+  const onNetwork = (): void => { if (!destroyed) readPort(render, isVoid); };
+  readPort(() => { win?.addEventListener("online", onNetwork); win?.addEventListener("offline", onNetwork); }, isVoid);
 
   const postQuestion = (room: string, to: string, text: string): void => {
     if (destroyed) return;
@@ -1045,6 +1049,7 @@ export function startAgentWall(d: AgentWallDeps): AgentWall {
   const destroy = (): void => {
     if (destroyed) return;
     destroyed = true;
+    readPort(() => { win?.removeEventListener("online", onNetwork); win?.removeEventListener("offline", onNetwork); }, isVoid);
     const attempt = (cleanup: () => void): void => { readPort(cleanup, isVoid); };
     // Retire ownership before invoking cleanup; every resource gets an attempt.
     const oldInterval = interval, oldWorkspaceTimer = workspaceTimer, oldModelTimer = modelTimer, oldSwarmTimer = swarmTimer;

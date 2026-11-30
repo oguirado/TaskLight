@@ -217,6 +217,21 @@ function statusLabel(status: unknown): string {
   return "";
 }
 
+const VERDICT_LABEL: Readonly<Record<NanoVerdictKind, string>> = {
+  on_track: "On track",
+  drift: "Drift",
+  needs_user: "Review request",
+};
+const VERDICT_DATA_RE = /^[a-z][a-z_]{0,23}$/;
+
+/** Render a health verdict as short plain words; raw tokens never reach the UI. */
+function verdictLabel(verdict: string): string {
+  if (Object.prototype.hasOwnProperty.call(VERDICT_LABEL, verdict)) return (VERDICT_LABEL as Readonly<Record<string, string>>)[verdict] as string;
+  const words = verdict.replace(/_+/g, " ").trim();
+  if (words.length === 0) return "Health unknown";
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
+}
+
 const STEP_LABEL: Record<string, string> = {
   done: "Done",
   active: "In progress",
@@ -695,6 +710,7 @@ export function renderPhaseTaskCards(doc: Document, groups: readonly PhaseGroupV
     const agents = new Map(opts?.swarm?.agents.map(agent => [agent.agent, agent] as const));
     const tasks = new Map(opts?.swarm?.agents.flatMap(agent => agent.tasks.map(task => [task.id, task] as const)));
     const safe = safeGroups(groups);
+    const emptyPhases: string[] = [];
     let rendered = 0;
     for (const g of safe) {
       if (rendered >= PLAN_VIEW_LIMITS.TASKS_MAX) break;
@@ -703,6 +719,13 @@ export function renderPhaseTaskCards(doc: Document, groups: readonly PhaseGroupV
       const label = asStr(grec.label);
       const active = grec.active === true;
       const gtasks = Array.isArray(grec.tasks) ? (grec.tasks as unknown[]) : [];
+      // A phase with no tasks collapses into one muted line after the groups.
+      if (!gtasks.some((t) => t !== null && typeof t === "object")) {
+        if (label.length > 0 && emptyPhases.length < PLAN_VIEW_LIMITS.PHASES_MAX) {
+          emptyPhases.push(trunc(label, PLAN_VIEW_LIMITS.TITLE_MAX));
+        }
+        continue;
+      }
       const sec = el(doc, "section", "phase-group");
       sec.setAttribute("data-phase-id", phaseId);
       const hdr = el(doc, "h3", "phase-header", gtasks.length > 0 ? `${label} · ${gtasks.length} tasks` : label);
@@ -796,9 +819,10 @@ export function renderPhaseTaskCards(doc: Document, groups: readonly PhaseGroupV
           const vrec = verdictRaw as Record<string, unknown>;
           const verdict = asStr(vrec.verdict);
           const reason = asStr(vrec.reason);
-          const isReview = verdict === "needs_user";
           const vwrap = el(doc, "div", "nano-verdict");
-          vwrap.appendChild(el(doc, "span", "verdict-badge", isReview ? "Review request" : verdict));
+          const badge = el(doc, "span", "verdict-badge", verdictLabel(verdict));
+          if (VERDICT_DATA_RE.test(verdict)) badge.setAttribute("data-verdict", verdict);
+          vwrap.appendChild(badge);
           if (reason.length > 0) vwrap.appendChild(el(doc, "span", "verdict-reason", reason));
           vwrap.appendChild(sourcechip(doc, vrec.source));
           art.appendChild(vwrap);
@@ -813,6 +837,9 @@ export function renderPhaseTaskCards(doc: Document, groups: readonly PhaseGroupV
       }
       sec.appendChild(list);
       wrap.appendChild(sec);
+    }
+    if (emptyPhases.length > 0) {
+      wrap.appendChild(el(doc, "p", "phase-empty", `No tasks yet in: ${emptyPhases.join(", ")}`));
     }
     if (rendered === 0) {
       wrap.appendChild(el(doc, "p", "phase-filter-empty",
