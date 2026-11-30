@@ -19,3 +19,22 @@ describe("theme with blocked storage", () => {
     expect(readTheme()).toBe("dark");
   });
 });
+
+import { onSystemThemeChange, themeFollowsSystem } from "../../../../src/ui/theme_store";
+describe("live system theme changes", () => {
+  it("notifies on change and unsubscribes", () => {
+    let listener: (() => void) | null = null;
+    vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: (_: string, cb: () => void) => { listener = cb; }, removeEventListener: () => { listener = null; } }));
+    let calls = 0;
+    const off = onSystemThemeChange(() => { calls += 1; });
+    (listener as unknown as () => void)();
+    expect(calls).toBe(1);
+    off();
+    expect(listener).toBeNull();
+  });
+  it("follows the system only until the visitor chooses", () => {
+    expect(themeFollowsSystem()).toBe(true);
+    writeTheme("dark");
+    expect(themeFollowsSystem()).toBe(false);
+  });
+});

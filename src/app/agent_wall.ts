@@ -1,7 +1,7 @@
 // Wall mount: renders the U36 wall and the U35 agent chat from the store
 // plus drift verdicts (SPEC_U37 "U37c"). The reviewer is re-asked on every
 // refresh; silence re-renders every 30 s. No logging, no storage.
-import { readTheme, writeTheme } from "../ui/theme_store";
+import { onSystemThemeChange, readTheme, themeFollowsSystem, writeTheme } from "../ui/theme_store";
 import { mountAgentChat } from "../agentsui";
 import type { AgentChatHandlers, AgentChatHandle, AgentChatVM, ChatMessageVM } from "../agentsui/types";
 import { mountWall } from "../views";
@@ -919,6 +919,15 @@ export function startAgentWall(d: AgentWallDeps): AgentWall {
   const win = wallHost.ownerDocument.defaultView;
   const onNetwork = (): void => { if (!destroyed) readPort(render, isVoid); };
   readPort(() => { win?.addEventListener("online", onNetwork); win?.addEventListener("offline", onNetwork); }, isVoid);
+  // R94: until the visitor picks a theme, a system dark/light switch applies at once.
+  const offSystemTheme = readPort(() => onSystemThemeChange(() => {
+    if (destroyed || readPort(themeFollowsSystem, value => typeof value === "boolean") !== true) return;
+    const next = readTheme();
+    if (next === currentTheme) return;
+    currentTheme = next;
+    wallHost.ownerDocument.documentElement.dataset.theme = currentTheme;
+    readPort(render, isVoid);
+  }), value => typeof value === "function") ?? ((): void => undefined);
 
   const postQuestion = (room: string, to: string, text: string): void => {
     if (destroyed) return;
@@ -1050,6 +1059,7 @@ export function startAgentWall(d: AgentWallDeps): AgentWall {
     if (destroyed) return;
     destroyed = true;
     readPort(() => { win?.removeEventListener("online", onNetwork); win?.removeEventListener("offline", onNetwork); }, isVoid);
+    readPort(offSystemTheme, isVoid);
     const attempt = (cleanup: () => void): void => { readPort(cleanup, isVoid); };
     // Retire ownership before invoking cleanup; every resource gets an attempt.
     const oldInterval = interval, oldWorkspaceTimer = workspaceTimer, oldModelTimer = modelTimer, oldSwarmTimer = swarmTimer;
