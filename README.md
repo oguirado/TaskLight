@@ -33,7 +33,7 @@ For templates, states and the MCP tool surface, see [docs/PLANNING.md](docs/PLAN
 
 ## Models
 
-`firebase-hybrid` remains the factory default. Swarm narration uses `PREFER_ON_DEVICE` with `gemini-4-hydrogen` cloud fallback only when policy permits it; private rooms remain on-device. The live inference source display identifies the actual source, or **Rules summary** when generation fails. Nano requires a browser; headless planning works without it.
+`firebase-hybrid` remains the factory default. The Wall no longer shows a narration strip; the same model policy drives the plan drift reviewer. Swarm narration uses `PREFER_ON_DEVICE` with `gemini-4-hydrogen` cloud fallback only when policy permits it; private rooms remain on-device. The live inference source display identifies the actual source, or **Rules summary** when generation fails. Nano requires a browser; headless planning works without it.
 
 From the **Models** sheet in the wall, you can optionally route supported task groups to your own local model servers or network providers configured through the native host CLI. Endpoints and keys stay on the host—never in browser storage or page JavaScript—and private projects and screenshots never leave the device for a network provider. See [docs/MODELS.md](docs/MODELS.md) for setup and privacy rules.
 
