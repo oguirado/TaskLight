@@ -21,7 +21,7 @@ All agents follow [docs/PLANNING_CONTRACT.md](docs/PLANNING_CONTRACT.md) (also s
 - Room: each agent appends plan, memory and progress events to a local room (`events.jsonl`) through the room protocol or the MCP server.
 - Native host: a native messaging host reads the room and relays events to the browser extension, retains legacy chat relay controls for room `question` events, and optionally proxies local or network model requests.
 - Extension: the Chrome extension service worker links the native host to the hosted wall page.
-- Hosted wall: the web page renders the live plan, tasks, microtasks and memory views, and shows shared work and read-only swarm narration with Firebase AI Logic.
+- Hosted wall: the web page renders the live plan, tasks, microtasks, agents and memory views, signs you in with Google, and opens shared rooms read-only from a share link.
 
 ## Plans, tasks and microtasks
 
