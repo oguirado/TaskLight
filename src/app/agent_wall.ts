@@ -115,6 +115,7 @@ export function startAgentWall(d: AgentWallDeps): AgentWall {
   let destroyed = false;
   let sending = false;
   let currentTheme = readPort(readTheme, value => value === "light" || value === "dark") ?? "light";
+  let userPickedTheme = false;
   wallHost.ownerDocument.documentElement.dataset.theme = currentTheme;
   let modelTimedOut = false;
   let suggestNoticeMsg = "";
@@ -540,6 +541,7 @@ export function startAgentWall(d: AgentWallDeps): AgentWall {
     },
     onThemeToggle: (): void => {
       if (destroyed) return;
+      userPickedTheme = true;
       currentTheme = currentTheme === "dark" ? "light" : "dark";
       wallHost.ownerDocument.documentElement.dataset.theme = currentTheme;
       readPort(() => writeTheme(currentTheme), isVoid);
@@ -921,9 +923,9 @@ export function startAgentWall(d: AgentWallDeps): AgentWall {
   readPort(() => { win?.addEventListener("online", onNetwork); win?.addEventListener("offline", onNetwork); }, isVoid);
   // R94: until the visitor picks a theme, a system dark/light switch applies at once.
   const offSystemTheme = readPort(() => onSystemThemeChange(() => {
-    if (destroyed || readPort(themeFollowsSystem, value => typeof value === "boolean") !== true) return;
-    const next = readTheme();
-    if (next === currentTheme) return;
+    if (destroyed || userPickedTheme || readPort(themeFollowsSystem, value => typeof value === "boolean") !== true) return;
+    const next = readPort(readTheme, value => value === "light" || value === "dark");
+    if (next === undefined || next === currentTheme) return;
     currentTheme = next;
     wallHost.ownerDocument.documentElement.dataset.theme = currentTheme;
     readPort(render, isVoid);

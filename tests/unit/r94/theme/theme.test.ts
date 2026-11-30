@@ -38,3 +38,16 @@ describe("live system theme changes", () => {
     expect(themeFollowsSystem()).toBe(false);
   });
 });
+
+describe("older browsers with addListener only", () => {
+  it("uses addListener/removeListener when addEventListener is missing", () => {
+    let listener: (() => void) | null = null;
+    vi.stubGlobal("matchMedia", () => ({ matches: false, addListener: (cb: () => void) => { listener = cb; }, removeListener: () => { listener = null; } }));
+    let calls = 0;
+    const off = onSystemThemeChange(() => { calls += 1; });
+    (listener as unknown as () => void)();
+    expect(calls).toBe(1);
+    off();
+    expect(listener).toBeNull();
+  });
+});

@@ -28,8 +28,15 @@ export function themeFollowsSystem(): boolean {
 export function onSystemThemeChange(cb: () => void): () => void {
   try {
     const mq = globalThis.matchMedia?.("(prefers-color-scheme: dark)");
-    if (!mq || typeof mq.addEventListener !== "function") return () => undefined;
-    mq.addEventListener("change", cb);
-    return () => { try { mq.removeEventListener("change", cb); } catch { /* best effort */ } };
+    if (!mq) return () => undefined;
+    if (typeof mq.addEventListener === "function") {
+      mq.addEventListener("change", cb);
+      return () => { try { mq.removeEventListener("change", cb); } catch { /* best effort */ } };
+    }
+    // Older Safari only has the deprecated addListener/removeListener pair.
+    const legacy = mq as unknown as { addListener?: (f: () => void) => void; removeListener?: (f: () => void) => void };
+    if (typeof legacy.addListener !== "function") return () => undefined;
+    legacy.addListener(cb);
+    return () => { try { legacy.removeListener?.(cb); } catch { /* best effort */ } };
   } catch { return () => undefined; }
 }
