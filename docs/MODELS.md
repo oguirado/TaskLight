@@ -35,6 +35,10 @@ Privacy policy is fail-closed and takes precedence over user selection and Remot
 
 ## Swarm narration
 
+> Current wall: the narration strip is no longer shown. On the wall, Nano now
+> reviews plan drift (On track, Drift, Review request); the policy below still
+> governs every model call.
+
 On-device Nano swarm narration summarizes the visible shared work; cloud models
 execute agents through their external harness. Narration cannot mutate or write
 to the room and does not establish acceptance. The shipped narrator supports
