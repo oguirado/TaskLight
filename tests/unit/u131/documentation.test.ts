@@ -317,10 +317,12 @@ describe("M6–M8/A6 availability and lean-plan stop gates", () => {
 });
 
 describe("M9/A7 hybrid narration and privacy", () => {
-  it("showcases on-device Nano swarm narration, cloud executors and Firebase hosting", () => {
+  // R88 (operator ruling): Narration was removed from the product; Nano stays as the on-device drift reviewer.
+  it("presents on-device Nano review, cloud executors and Firebase hosting", () => {
     const prose = plain(text("README.md"));
     expect(prose).toMatch(/Nano/);
-    expect(prose).toMatch(/(?:swarm.{0,100}narrat|narrat.{0,100}swarm)/i);
+    expect(prose).toMatch(/Nano.{0,120}(?:review|drift)/i);
+    expect(prose).not.toMatch(/narration.{0,40}showcase|showcase.{0,40}narration/i);
     expect(prose).toMatch(/cloud.{0,100}(?:agent|executor)/i);
     expect(prose).toMatch(/Firebase.{0,100}host|host.{0,100}Firebase/i);
   });

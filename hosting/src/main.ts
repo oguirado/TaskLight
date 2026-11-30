@@ -55,11 +55,13 @@ import type { LiaisonPanelHandle } from "../../src/agentsui/liaison_panel";
 import { isPlaceholderConfig } from "../../src/app/firebase-config.public";
 import { readHostEnv } from "../../src/app/index";
 import {
+  googleButtonState,
   bootButtonClass,
   deviceDownloadText,
   isShareStoppedCode,
   renderShareStoppedNotice,
   resolveDevicePhase,
+  shareBannerText,
 } from "../../src/app/shell_helpers";
 import { renderHostState } from "../../src/app/ui";
 import type { Clock, FirebasePorts, HybridPort, HostState, RuntimePort, WallPortState } from "../../src/app/types";
@@ -228,6 +230,15 @@ const googleBtn = document.createElement("button");
 googleBtn.type = "button";
 googleBtn.className = "boot-btn";
 googleBtn.textContent = "Sign in with Google";
+// R94 D-21: inert until boot settles; an earlier click would be silently ignored.
+let hostKindNow: string | undefined;
+let signedInWithGoogle = false;
+const renderGoogleBtn = (): void => {
+  const st = googleButtonState(hostKindNow, signedInWithGoogle);
+  googleBtn.disabled = st.disabled;
+  if (googleBtn.textContent !== st.text) googleBtn.textContent = st.text;
+};
+renderGoogleBtn();
 googleBtn.addEventListener("click", (ev) => {
   void onGoogleSignIn(ev.isTrusted);
 });
@@ -244,15 +255,16 @@ deviceStatus.setAttribute("role", "status");
 deviceStatus.setAttribute("aria-live", "polite");
 deviceStatus.hidden = true;
 deviceBtn.setAttribute("aria-describedby", deviceStatus.id);
-let deviceRequested = false;
+// The status reports only what the model itself says (downloading, ready, unavailable);
+// a click with no model answer shows nothing rather than a guess.
 const renderDeviceStatus = (): void => {
-  const text = deviceDownloadText(resolveDevicePhase(deviceModelState, deviceRequested));
+  const text = deviceDownloadText(resolveDevicePhase(deviceModelState, false));
+  // Reveal the live region before writing so the new text is announced.
+  deviceStatus.hidden = text === "";
   if (deviceStatus.textContent === text) return;
   deviceStatus.textContent = text;
-  deviceStatus.hidden = text === "";
 };
 deviceBtn.addEventListener("click", (ev) => {
-  deviceRequested = true;
   renderDeviceStatus();
   void onUserActivation(ev.isTrusted);
 });
@@ -670,6 +682,7 @@ if (extId !== null || shareMode || WIRE_REAL) {
   // U94 L4: a share the owner stopped or removed keeps the banner area and
   // explains why the page stays empty and read-only.
   let shareStopped = false;
+  let shareOnline = navigator.onLine !== false;
   const renderShareBannerNow = (): void => {
     if (!shareMode) return;
     if (shareStopped) {
@@ -677,8 +690,20 @@ if (extId !== null || shareMode || WIRE_REAL) {
       return;
     }
     if (shareRoomName === null) return;
-    shareBannerHost.replaceChildren(renderShareBanner(document, shareRoomName));
+    // The panel keeps the banner structure; only the wording follows connectivity.
+    const banner = renderShareBanner(document, shareRoomName);
+    banner.textContent = shareBannerText(shareRoomName, shareOnline);
+    shareBannerHost.replaceChildren(banner);
   };
+  // D-20: a tab that lost the network keeps the last update and says so.
+  const onShareConnectivity = (): void => {
+    shareOnline = navigator.onLine !== false;
+    renderShareBannerNow();
+  };
+  if (shareMode) {
+    window.addEventListener("online", onShareConnectivity);
+    window.addEventListener("offline", onShareConnectivity);
+  }
   const stopReader = (): void => {
     if (reader !== null && (readerStartedFor !== null || shareReaderStarted)) {
       try { reader.stop(); } catch { /* reader teardown is best-effort */ }
@@ -823,6 +848,8 @@ if (extId !== null || shareMode || WIRE_REAL) {
   onCloudAuth = (info: BootAuthInfo): void => {
     const prevUid = cloudUser?.uid ?? null;
     cloudUser = info.uid !== null && info.uid !== "" ? { uid: info.uid, isAnonymous: info.isAnonymous } : null;
+    signedInWithGoogle = cloudUser !== null && !cloudUser.isAnonymous;
+    renderGoogleBtn();
     if (!WIRE_REAL) return;
     if (cloudPort === null && !cloudPortPending && info.app !== null && info.app !== undefined) {
       cloudPortPending = true;
@@ -1133,6 +1160,8 @@ if (extId !== null || shareMode || WIRE_REAL) {
   const teardown = (): void => {
     if (pageClosed) return;
     pageClosed = true;
+    window.removeEventListener("online", onShareConnectivity);
+    window.removeEventListener("offline", onShareConnectivity);
     if (cloudTimer !== undefined) wallClock.clearTimeout(cloudTimer);
     if (cloudPoll !== undefined) wallClock.clearInterval(cloudPoll);
     stopReader();
@@ -1275,6 +1304,8 @@ renderSheet();
 if (!isPlaceholderConfig(env.firebaseConfig)) {
   void boot(env, fbPorts, hyPort, (s: HostState) => {
     deviceModelState = "deviceModel" in s ? s.deviceModel : undefined;
+    hostKindNow = s.kind;
+    renderGoogleBtn();
     renderDeviceStatus();
     renderHostState(stateRoot, s);
   }, { onAuth: (info) => { onCloudAuth(info); } });

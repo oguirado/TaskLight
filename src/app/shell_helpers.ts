@@ -35,7 +35,29 @@ export function resolveDevicePhase(modelState: string | undefined, requested: bo
   return "idle";
 }
 
+/** How long a clicked download may stay silent before its pending status clears. */
+export const DEVICE_STATUS_TIMEOUT_MS = 20_000;
+
+/**
+ * A terminal boot answer is the result of the download, so the pending click
+ * flag drops; any other state keeps it while the request is still in flight.
+ */
+export function settleDeviceRequest(modelState: string | undefined, requested: boolean): boolean {
+  if (modelState === "initialized" || modelState === "failed") return false;
+  return requested;
+}
+
 export const SHARE_STOPPED_NOTICE = "This share link was stopped by its owner.";
+
+/**
+ * Banner wording for a shared room: the live line while connected, the
+ * "last update" line while the browser is offline.
+ */
+export function shareBannerText(room: string, online: boolean): string {
+  return online
+    ? `Shared room ${room} — read-only, updates live`
+    : `Shared room ${room} — read-only, offline: showing the last update`;
+}
 
 const SHARE_STOPPED_CODES: readonly string[] = ["share_revoked", "share_not_found", "bad_share"];
 
@@ -51,4 +73,14 @@ export function renderShareStoppedNotice(doc: Document): HTMLElement {
   banner.setAttribute("role", "status");
   banner.textContent = SHARE_STOPPED_NOTICE;
   return banner;
+}
+
+/**
+ * R94 D-21/D-22: the Google button is inert until boot settles (an earlier click would be
+ * ignored by boot), and once the visitor is signed in it says so instead of offering sign-in.
+ */
+export function googleButtonState(hostKind: string | undefined, signedInWithGoogle: boolean): { disabled: boolean; text: string } {
+  if (signedInWithGoogle) return { disabled: true, text: "Signed in with Google" };
+  if (hostKind === "ready" || hostKind === "degraded") return { disabled: false, text: "Sign in with Google" };
+  return { disabled: true, text: "Sign in with Google" };
 }

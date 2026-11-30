@@ -1652,3 +1652,38 @@ button.step-row:active {
 }
 
 /* R94 L1: reviewer summary plus a collapsed Details disclosure beneath it. */
+
+/* MOBILE: the Agents box pairs its six fields two per line so a narrow screen
+   is not spent on one label per line. Every field keeps its DOM order and no
+   text is dropped; the "·" runs between fields are punctuation, so they sit in
+   zero-width flex slots instead of claiming a line each. */
+@media (max-width: 759px) {
+  .agent-strip {
+    gap: var(--sp-2);
+  }
+  .agent-strip-group,
+  .agent-strip-list {
+    gap: var(--sp-1);
+  }
+  .agent-strip-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 0;
+    row-gap: var(--sp-1);
+    font-size: 0;
+  }
+  .agent-strip-row > .agent-strip-field {
+    flex: 1 1 48%;
+    max-inline-size: 50%;
+    min-inline-size: 0;
+    padding-inline-end: var(--sp-3);
+    font-size: var(--fs-1);
+    line-height: var(--lh-snug);
+    overflow-wrap: anywhere;
+  }
+  .agent-strip-row > .agent-strip-field > .agent-strip-field-label {
+    color: var(--c-text-3);
+    font-size: var(--fs-0);
+  }
+}

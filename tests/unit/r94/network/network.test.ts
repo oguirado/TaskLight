@@ -21,5 +21,11 @@ describe("R94 network line follows the browser at once", () => {
     vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
     window.dispatchEvent(new Event("offline"));
     expect(line()).toBe("offline");
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+    window.dispatchEvent(new Event("online"));
+    expect(line()).toBe("online");
+    wall.destroy();
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    expect(() => window.dispatchEvent(new Event("offline"))).not.toThrow();
   });
 });

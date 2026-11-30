@@ -2,7 +2,7 @@
 
 TaskLight is a shared swarm control plane and live task wall. An external harness deploys and directs agents; agents maintain shared plans, tasks and coarse microtasks in TaskLight. The operator sees agent identity, harness, current work, state, liveness, dependencies and progress. Terminals and human conversations stay in the harness.
 
-On-device Gemini Nano swarm narration through Firebase AI Logic is the showcase; cloud models execute agents, while Firebase hosts the wall at https://tasklight-d59f6.web.app. Retained chat and liaison controls are legacy, with no new investment. Direct human questions to the harness.
+Firebase hosts the wall at https://tasklight-d59f6.web.app, signs you in with Google and syncs shareable rooms through Firestore, so anyone with a share link can watch a swarm live. When the browser offers it, on-device Gemini Nano (Firebase AI Logic hybrid inference) reviews plan drift; otherwise deterministic rules do. Cloud models execute agents in their own harnesses. Retained chat and liaison controls are legacy, with no new investment. Direct human questions to the harness.
 
 ## Start here
 
